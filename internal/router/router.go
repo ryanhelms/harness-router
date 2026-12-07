@@ -1,0 +1,371 @@
+package router
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
+	"io"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type Classifier interface {
+	Classify(context.Context, config.Model, string, string) (string, error)
+}
+type Decision struct {
+	Stage           string   `json:"stage"`
+	Tier            string   `json:"tier"`
+	Confidence      float64  `json:"confidence"`
+	Reason          string   `json:"reason"`
+	DecisionBackend string   `json:"decision_backend"`
+	DecisionMS      float64  `json:"decision_ms"`
+	Fallback        bool     `json:"decision_fallback"`
+	Private         bool     `json:"private"`
+	SchemaValid     bool     `json:"schema_valid"`
+	Chain           []string `json:"chain"`
+}
+type session struct {
+	Backend, Tier, Scope string
+	Cache                int
+	Private              bool
+	Expires              time.Time
+}
+type Engine struct {
+	Client          Classifier
+	mu              sync.Mutex
+	sessions        map[string]session
+	RemoteDecisions atomic.Uint64
+}
+
+func New(c Classifier) *Engine   { return &Engine{Client: c, sessions: make(map[string]session)} }
+func scope(r *ir.Request) string { return r.Harness + "\x00" + r.Cwd }
+func (e *Engine) Commit(r *ir.Request, d Decision, backend, id string, cache int) {
+	if backend == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(e.sessions) > 8192 {
+		now := time.Now()
+		for k, s := range e.sessions {
+			if now.After(s.Expires) || len(e.sessions) > 8192 {
+				delete(e.sessions, k)
+			}
+		}
+	}
+	s := session{backend, d.Tier, scope(r), cache, d.Private, time.Now().Add(24 * time.Hour)}
+	e.sessions[r.Session] = s
+	if id != "" {
+		e.sessions["response:"+scope(r)+"\x00"+id] = s
+	}
+}
+
+// RestoreOrigin seeds retained Responses branches that outlived the short
+// affinity table. An existing observation includes real cache-read usage.
+func (e *Engine) RestoreOrigin(r *ir.Request, d Decision, backend string) {
+	if r.Previous == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := "response:" + scope(r) + "\x00" + r.Previous
+	if prior, ok := e.sessions[key]; ok && time.Now().Before(prior.Expires) {
+		return
+	}
+	e.sessions[key] = session{Backend: backend, Tier: d.Tier, Scope: scope(r), Private: d.Private, Expires: time.Now().Add(24 * time.Hour)}
+}
+func (e *Engine) prior(r *ir.Request) session {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	key := r.Session
+	if r.Previous != "" {
+		key = "response:" + scope(r) + "\x00" + r.Previous
+	}
+	s := e.sessions[key]
+	if s.Scope != scope(r) || time.Now().After(s.Expires) {
+		return session{}
+	}
+	return s
+}
+
+var secret = regexp.MustCompile("(?i)(-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|(?:api[_ -]?key|access[_ -]?token|secret[_ -]?key|password)\\s*[:=]\\s*[\"']?[^\\s\"',}]{6,}|\\b(?:sk-[a-z0-9_-]{12,}|gh[pousr]_[a-z0-9]{16,}|AKIA[A-Z0-9]{16})\\b)")
+
+func sensitive(c *config.Config, r *ir.Request) bool {
+	for _, p := range c.PrivatePaths {
+		if config.Within(p, r.Cwd) || config.Within(p, r.Repo) {
+			return true
+		}
+	}
+	// RE2 checks precise formats only after a cheap marker scan. Ordinary long
+	// code blocks and media do not pay for a full regexp search.
+	lower := strings.ToLower(r.SensitiveText)
+	for _, marker := range []string{"private key", "api", "token", "secret", "password", "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "akia"} {
+		if strings.Contains(lower, marker) {
+			return secret.MatchString(r.SensitiveText)
+		}
+	}
+	return false
+}
+func compatible(m config.Model, r *ir.Request, priv bool) bool {
+	return (!priv || m.Local) && (!r.Vision || m.Vision) && (!r.NeedsTools || m.Tools) && (!r.Reasoning || m.Reasoning) && m.MaxContext >= r.Tokens && r.OutputBudget <= m.MaxContext-r.Tokens
+}
+func candidates(c *config.Config, r *ir.Request, tier, provider string, priv bool) []string {
+	ids := c.Tiers[tier]
+	if _, ok := c.Models[tier]; ok {
+		ids = []string{tier}
+	}
+	if provider != "" {
+		ids = nil
+		for id := range c.Models {
+			if strings.HasPrefix(id, provider+"/") {
+				ids = append(ids, id)
+			}
+		}
+		sort.Strings(ids)
+	}
+	var out []string
+	for _, id := range ids {
+		if m, ok := c.Models[id]; ok && compatible(m, r, priv) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+type verdict struct {
+	Tier       string   `json:"tier"`
+	Confidence *float64 `json:"confidence"`
+	Reason     string   `json:"reason"`
+}
+
+func parse(s string) (verdict, error) {
+	var v verdict
+	dec := json.NewDecoder(strings.NewReader(strings.TrimSpace(s)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&v); err != nil {
+		return v, err
+	}
+	if dec.Decode(new(any)) != io.EOF {
+		return v, errors.New("extra JSON")
+	}
+	switch v.Tier {
+	case "trivial", "coding", "reasoning", "large_context", "private":
+	default:
+		return v, errors.New("unknown tier")
+	}
+	if v.Confidence == nil || *v.Confidence < 0 || *v.Confidence > 1 || strings.TrimSpace(v.Reason) == "" || len(strings.Fields(v.Reason)) > 12 || secret.MatchString(v.Reason) {
+		return v, errors.New("invalid decision")
+	}
+	return v, nil
+}
+func (e *Engine) Route(ctx context.Context, c *config.Config, r *ir.Request) (d Decision) {
+	start := time.Now()
+	defer func() { d.DecisionMS = float64(time.Since(start).Nanoseconds()) / 1e6 }()
+	s := e.prior(r)
+	tier := ""
+	provider := ""
+	tag := ""
+	local := false
+	if strings.Contains(r.Prompt, "@") {
+		for _, word := range strings.Fields(r.Prompt) {
+			if !strings.HasPrefix(word, "@") {
+				continue
+			}
+			name := strings.TrimPrefix(word, "@")
+			if name == "local" || name == "private" {
+				local = true
+				r.Strip(word)
+				continue
+			}
+			if _, ok := c.Tiers[name]; ok {
+				tag = name
+				r.Strip(word)
+				continue
+			}
+			for id := range c.Models {
+				if strings.HasPrefix(id, name+"/") {
+					provider = name
+					r.Strip(word)
+					break
+				}
+			}
+		}
+	}
+	private := sensitive(c, r) || local || r.LocalHistory || r.Model == "private" || s.Private
+	d = Decision{Stage: "A", Confidence: 1, Private: private, SchemaValid: true}
+	switch {
+	case private:
+		tier = "private"
+		provider = ""
+		d.Reason = "Local privacy rule"
+	case r.Continuation && s.Backend != "" && r.Tokens <= c.LargeTokens && tag == "" && provider == "" && (r.Model == s.Tier || r.Model == s.Backend || (c.Tiers[r.Model] == nil && c.Models[r.Model].Model == "")):
+		tier = s.Tier
+		d.Stage = "sticky"
+		d.Reason = "Tool continuation"
+	case r.Tokens > c.LargeTokens:
+		tier = "large_context"
+		d.Reason = "Large context threshold"
+	case c.Tiers[r.Model] != nil:
+		tier = r.Model
+		d.Reason = "Explicit tier"
+	case c.Models[r.Model].Model != "":
+		tier = r.Model
+		d.Reason = "Explicit backend"
+	case c.Tiers[tag] != nil:
+		tier = tag
+		d.Reason = "Inline tier"
+	case provider != "":
+		tier = "default"
+		d.Reason = "Inline provider"
+	case r.Continuation || (!r.NewHuman && r.Previous != "" && s.Backend != ""):
+		d.Stage = "sticky"
+		tier = s.Tier
+		if tier == "" {
+			tier = "default"
+		}
+		d.Reason = "Tool continuation"
+	case !r.NewHuman:
+		tier = "default"
+		d.Reason = "Non-human continuation"
+	case utility(r):
+		tier = "trivial"
+		d.Reason = "Background utility"
+	case c.Stickiness == "session" && s.Backend != "":
+		d.Stage = "sticky"
+		tier = s.Tier
+		d.Reason = "Session affinity"
+	default:
+		d.Stage = "B"
+		d.Fallback = true
+		d.SchemaValid = false
+		tier = "default"
+		d.Reason = "Decision model unavailable"
+		d.Confidence = 0
+		guarded, cancel := context.WithTimeout(ctx, time.Duration(c.DecisionTimeout)*time.Millisecond)
+		defer cancel()
+		for index, id := range c.Decision {
+			if guarded.Err() != nil {
+				break
+			}
+			m := c.Models[id]
+			if !m.Local {
+				e.RemoteDecisions.Add(1)
+			}
+			d.DecisionBackend = id
+			attempt := guarded
+			release := func() {}
+			if index+1 < len(c.Decision) {
+				deadline, _ := guarded.Deadline()
+				attempt, release = context.WithTimeout(guarded, time.Until(deadline)/time.Duration(len(c.Decision)-index))
+			}
+			text, err := e.Client.Classify(attempt, m, r.Prompt, c.DecisionPrompt)
+			release()
+			if err != nil {
+				if guarded.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+					d.Reason = "Decision timeout"
+				}
+				continue
+			}
+			v, err := parse(text)
+			if err != nil {
+				d.Reason = "Invalid decision JSON"
+				continue
+			}
+			d.SchemaValid = true
+			d.Confidence = *v.Confidence
+			if d.Confidence < c.Confidence {
+				d.Reason = "Low decision confidence"
+				continue
+			}
+			tier = v.Tier
+			d.Fallback = false
+			d.Reason = v.Reason
+			if tier == "private" {
+				d.Private = true
+			}
+			break
+		}
+		if !d.Fallback && !d.Private && s.Backend != "" && s.Cache >= c.CacheTokens && d.Confidence < .92 && !majorJump(s.Tier, tier) {
+			tier = s.Tier
+			d.Stage = "sticky"
+			d.Reason = "Warm prompt cache"
+		}
+	}
+	d.Tier = tier
+	d.Chain = candidates(c, r, tier, provider, d.Private)
+	if d.Private && r.External {
+		d.Chain = nil
+		d.Reason = "Private external media blocked"
+	}
+	if d.Stage == "sticky" && s.Backend != "" && compatible(c.Models[s.Backend], r, d.Private) && c.Models[s.Backend].Model != "" {
+		ids := []string{s.Backend}
+		for _, id := range d.Chain {
+			if id != s.Backend {
+				ids = append(ids, id)
+			}
+		}
+		d.Chain = ids
+	}
+	return d
+}
+func utility(r *ir.Request) bool {
+	if r.NeedsTools {
+		return false
+	}
+	p := strings.ToLower(strings.TrimSpace(r.Prompt))
+	for _, k := range []string{"generate a title", "generate a short title", "give this conversation a title", "summarize this conversation", "summarise this conversation", "write a one-line summary"} {
+		if strings.HasPrefix(p, k) {
+			return true
+		}
+	}
+	return false
+}
+
+// Handoff decides whether signed provider state can be forwarded intact.
+func (e *Engine) Handoff(r *ir.Request, to string) bool {
+	prior := e.prior(r)
+	return prior.Backend != to && (prior.Backend != "" || r.ForeignState)
+}
+
+// MetadataReason keeps an unconstrained model reply out of the persistent
+// log. test-route still exposes the actual bounded classifier explanation.
+func (d Decision) MetadataReason() string {
+	if d.Stage == "B" && !d.Fallback {
+		switch d.Tier {
+		case "coding":
+			return "Implementation or debugging"
+		case "reasoning":
+			return "Analysis or planning"
+		case "trivial":
+			return "Lightweight task"
+		case "large_context":
+			return "Long-context task"
+		case "private":
+			return "Classifier requested local processing"
+		}
+	}
+	return d.Reason
+}
+
+func majorJump(from, to string) bool {
+	rank := func(s string) int {
+		switch s {
+		case "trivial":
+			return 0
+		case "reasoning":
+			return 2
+		case "large_context":
+			return 3
+		default:
+			return 1
+		}
+	}
+	delta := rank(from) - rank(to)
+	return delta > 1 || delta < -1
+}

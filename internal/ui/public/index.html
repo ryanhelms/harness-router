@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Live console for the harness router gateway: routing decisions, token usage, cache efficiency and reliability per workspace.">
+<title>Harness router console</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to traces</a>
+
+<header class="topbar">
+  <p class="wordmark">Harness router</p>
+  <p class="scope-note" id="scope-note">All workspaces</p>
+  <p class="chip chip--cool topbar-conn"><span class="measured" id="conn">connecting</span></p>
+  <button type="button" class="btn btn--small" id="sidebar-toggle" aria-expanded="true" aria-controls="sidebar">Scope and filters</button>
+</header>
+
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <section class="side-block" aria-labelledby="h-tree">
+      <h2 id="h-tree">Workspaces</h2>
+      <ul role="tree" aria-labelledby="h-tree" id="tree" class="tree"></ul>
+      <p class="empty" id="tree-empty" hidden>No workspaces yet. The first request through the gateway registers its directory here.</p>
+      <div class="side-controls">
+        <label class="check"><input type="checkbox" id="f-exact"> Exact path only</label>
+        <button type="button" class="btn btn--small" id="clear-root" hidden>Clear scope</button>
+      </div>
+    </section>
+
+    <form class="side-block" id="filters" aria-labelledby="h-filters">
+      <h2 id="h-filters">Filters</h2>
+      <div class="field">
+        <label for="f-since">Since</label>
+        <input id="f-since" name="since" type="datetime-local" step="1">
+      </div>
+      <div class="field">
+        <label for="f-until">Until</label>
+        <input id="f-until" name="until" type="datetime-local" step="1">
+      </div>
+      <div class="field">
+        <label for="f-harness">Harness</label>
+        <input id="f-harness" name="harness" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="f-tier">Tier</label>
+        <input id="f-tier" name="tier" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="f-stage">Stage</label>
+        <select id="f-stage" name="stage">
+          <option value="">Any</option>
+          <option value="A">A</option>
+          <option value="B">B</option>
+          <option value="sticky">sticky</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="f-status">Status</label>
+        <input id="f-status" name="status" type="number" min="100" max="599" inputmode="numeric" placeholder="200">
+      </div>
+      <div class="form-actions">
+        <button type="submit" class="btn btn--primary">Apply filters</button>
+        <button type="button" class="btn" id="f-clear">Clear</button>
+      </div>
+    </form>
+  </aside>
+
+  <main id="main" class="content">
+    <noscript><p class="empty">This console reads the gateway with JavaScript. Enable it and reload.</p></noscript>
+
+    <div class="load-error" id="load-error" hidden role="alert">
+      <p id="load-error-msg">The gateway did not answer.</p>
+      <button type="button" class="btn btn--small" id="load-retry">Retry</button>
+    </div>
+
+    <section class="panels readings" aria-labelledby="h-readings">
+      <h2 class="visually-hidden" id="h-readings">Window readings</h2>
+      <div class="panel panel--hero">
+        <p class="panel-label">Cache hit rate</p>
+        <p class="reading"><span id="kpi-cache" class="is-pending">pending</span><span class="reading-unit" id="kpi-cache-unit" hidden>%</span></p>
+        <p class="reading-note" id="kpi-cache-note">cache reads over input tokens in this window</p>
+      </div>
+      <div class="panel stat">
+        <p class="panel-label">Events in window</p>
+        <p class="stat-value measured is-pending" id="kpi-events">pending</p>
+      </div>
+      <div class="panel stat">
+        <p class="panel-label">Failovers</p>
+        <p class="stat-value measured is-pending" id="kpi-failovers">pending</p>
+      </div>
+      <div class="panel stat">
+        <p class="panel-label">Classifier fallbacks</p>
+        <p class="stat-value measured is-pending" id="kpi-fallbacks">pending</p>
+      </div>
+      <div class="panel stat">
+        <p class="panel-label">Privacy blocks</p>
+        <p class="stat-value measured is-pending" id="kpi-privacy">pending</p>
+      </div>
+    </section>
+
+    <p class="dropped measured" id="dropped" hidden></p>
+
+    <section class="panels charts-row" aria-label="Token and mix charts">
+      <div class="panel chart-panel chart-panel--wide">
+        <div class="chart-head">
+          <h2>Token volume over time</h2>
+          <div class="chart-controls">
+            <div class="seg" role="group" aria-label="Stack token volume by">
+              <button type="button" class="seg-btn" id="tokens-g-tier" aria-pressed="true">Tier</button>
+              <button type="button" class="seg-btn" id="tokens-g-model" aria-pressed="false">Model</button>
+            </div>
+            <div class="seg" role="group" aria-label="Token metric">
+              <button type="button" class="seg-btn" id="tokens-m-total" aria-pressed="true">Total</button>
+              <button type="button" class="seg-btn" id="tokens-m-uncached" aria-pressed="false">Uncached input</button>
+              <button type="button" class="seg-btn" id="tokens-m-cached" aria-pressed="false">Cache reads</button>
+              <button type="button" class="seg-btn" id="tokens-m-output" aria-pressed="false">Output</button>
+            </div>
+          </div>
+        </div>
+        <ul class="legend" id="tokens-legend"></ul>
+        <div class="chart" id="chart-tokens"></div>
+      </div>
+      <div class="panel chart-panel">
+        <h2>Mix by tier and stage</h2>
+        <h3 class="chart-sub">Tier</h3>
+        <div class="chart" id="chart-tier"></div>
+        <h3 class="chart-sub">Stage</h3>
+        <div class="chart" id="chart-stage"></div>
+      </div>
+    </section>
+
+    <section class="panels" aria-label="Reliability and cache efficiency over time">
+      <div class="panel chart-panel">
+        <h2>Reliability and cache efficiency</h2>
+        <p class="chart-note">Bars count failovers, classifier fallbacks and privacy blocks per interval on the left axis; the line reads cache hit percent of input tokens on the right axis</p>
+        <ul class="legend">
+          <li><span class="swatch swatch--bad"></span>Failovers (count)</li>
+          <li><span class="swatch swatch--amber"></span>Classifier fallbacks (count)</li>
+          <li><span class="swatch swatch--cool"></span>Privacy blocks (count)</li>
+          <li><span class="swatch swatch--line-ok"></span>Cache hit (% of input tokens)</li>
+        </ul>
+        <div class="chart" id="chart-reliability"></div>
+      </div>
+    </section>
+
+    <section class="panels charts-row" aria-label="Latency charts">
+      <div class="panel chart-panel">
+        <h2>Decision latency</h2>
+        <p class="chart-note">P50 and P95 against the decision timeout</p>
+        <div class="chart" id="chart-decision"></div>
+      </div>
+      <div class="panel chart-panel">
+        <h2>Upstream latency</h2>
+        <p class="chart-note">Time to first token and full duration</p>
+        <div class="chart" id="chart-upstream"></div>
+      </div>
+    </section>
+
+    <section class="panel traces" aria-labelledby="h-traces">
+      <div class="traces-head">
+        <h2 id="h-traces">Live traces</h2>
+        <p class="traces-note">Newest first; the table shows the latest 200 rows, while readings and charts count every event in the window</p>
+      </div>
+      <div class="table-wrap">
+        <table class="trace-table">
+          <thead>
+            <tr>
+              <th class="col-expand"><span class="visually-hidden">Details</span></th>
+              <th>Time</th>
+              <th>Harness</th>
+              <th>Tier</th>
+              <th>Stage</th>
+              <th>Backend</th>
+              <th>Status</th>
+              <th class="col-num">Tokens</th>
+              <th class="col-num">Duration</th>
+            </tr>
+          </thead>
+          <tbody id="trace-body"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="traces-empty">Waiting for the first load from the gateway.</p>
+    </section>
+  </main>
+</div>
+
+<div class="auth" id="auth" hidden role="alertdialog" aria-modal="true" aria-labelledby="auth-h" aria-describedby="auth-p">
+  <div class="auth-panel">
+    <h2 id="auth-h">Session needed</h2>
+    <p id="auth-p">The gateway did not accept this session. Run the command below in your terminal to open a fresh, signed link.</p>
+    <p class="auth-cmd measured">harness-router ui</p>
+  </div>
+</div>
+</body>
+</html>

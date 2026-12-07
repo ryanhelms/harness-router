@@ -1,0 +1,28 @@
+name: copilot
+detect:
+  executables: [copilot]
+  config: ~/.copilot/providers.json
+  config_root_env: COPILOT_HOME
+protocol: chat
+config_strategy: env
+workspace_context: path
+attach:
+  wrapper: true
+run:
+  env:
+    COPILOT_PROVIDER_TYPE: openai
+    COPILOT_PROVIDER_TRANSPORT: http
+    COPILOT_PROVIDER_WIRE_API: completions
+    COPILOT_PROVIDER_BASE_URL: "{{context_url}}/v1"
+    COPILOT_PROVIDER_API_KEY: "{{token}}"
+    COPILOT_PROVIDER_BEARER_TOKEN: "{{token}}"
+    COPILOT_PROVIDER_API_KEY_COMMAND: ""
+    COPILOT_PROVIDERS_CONFIG: ""
+    # Copilot reserves auto for its own subscription routing. Select a local
+    # BYOK agent profile and send the router virtual model on the wire.
+    COPILOT_MODEL: gpt-4.1
+    COPILOT_PROVIDER_MODEL_ID: gpt-4.1
+    COPILOT_PROVIDER_WIRE_MODEL: auto
+detach:
+  restore: true
+quirks: [chat]

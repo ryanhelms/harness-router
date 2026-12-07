@@ -1,0 +1,14 @@
+{
+  "name": "harness-router",
+  "version": "0.1.0",
+  "description": "Local LLM routing and live decision calibration for coding harnesses.",
+  "author": {
+    "name": "ryanhelms"
+  },
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Harness Router",
+    "shortDescription": "Set up and calibrate a local LLM gateway",
+    "developerName": "ryanhelms"
+  }
+}

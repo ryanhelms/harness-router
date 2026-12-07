@@ -1,0 +1,23 @@
+name: pi
+detect:
+  executables: [pi]
+  config: ~/.pi/agent/models.json
+  config_root_env: PI_CODING_AGENT_DIR
+protocol: chat
+config_strategy: json-patch
+workspace_context: path
+attach:
+  wrapper: true
+  entries:
+    providers.harness-router:
+      api: openai-completions
+      apiKey: HARNESS_ROUTER_TOKEN
+      baseUrl: "{{base_url}}/v1"
+      models: [{id: auto, name: Harness Router}]
+run:
+  args: ["--extension", "{{pi_extension}}", "--provider", harness-router, "--model", auto]
+  env:
+    HARNESS_ROUTER_PI_URL: "{{context_url}}/v1"
+detach:
+  restore: true
+quirks: [chat]

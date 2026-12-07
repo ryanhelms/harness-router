@@ -1,0 +1,29 @@
+name: codex
+detect:
+  executables: [codex]
+  config: ~/.codex/config.toml
+  config_root_env: CODEX_HOME
+protocol: responses
+config_strategy: toml-patch
+workspace_context: path
+attach:
+  wrapper: true
+  file: harness_router.config.toml
+  settings: {model: auto, model_provider: harness_router}
+  entries:
+    model_providers.harness_router:
+      name: Harness Router
+      base_url: "{{base_url}}/v1"
+      env_key: HARNESS_ROUTER_TOKEN
+      wire_api: responses
+run:
+  args:
+    - -c
+    - 'model_provider="harness_router"'
+    - -c
+    - 'model="auto"'
+    - -c
+    - 'model_providers.harness_router={name="Harness Router",wire_api="responses",env_key="HARNESS_ROUTER_TOKEN",base_url="{{context_url}}/v1"}'
+detach:
+  restore: true
+quirks: [responses]

@@ -1,0 +1,8 @@
+{
+  "name": "harness-router",
+  "description": "Route coding harnesses through one private, cache-aware local LLM gateway.",
+  "author": {
+    "name": "ryanhelms"
+  },
+  "skills": "./skills/"
+}

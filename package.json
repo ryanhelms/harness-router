@@ -1,0 +1,34 @@
+{
+  "name": "harness-router",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local LLM routing gateway and cross-harness setup skill.",
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "skills": [
+      "./skills"
+    ]
+  },
+  "files": [
+    ".claude-plugin",
+    ".codex-plugin",
+    "skills",
+    "scripts",
+    "references",
+    "assets",
+    "adapters",
+    "vendor",
+    "bin",
+    "cmd",
+    "internal",
+    "go.mod",
+    "go.sum",
+    "*.go",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "Makefile",
+    "README.md"
+  ]
+}

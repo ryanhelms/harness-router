@@ -1,0 +1,19 @@
+name: claude-code
+detect:
+  executables: [claude]
+  config: ~/.claude/settings.json
+  config_root_env: CLAUDE_CONFIG_DIR
+protocol: anthropic
+config_strategy: env
+workspace_context: path
+attach:
+  wrapper: true
+run:
+  env:
+    ANTHROPIC_BASE_URL: "{{context_url}}"
+    ANTHROPIC_AUTH_TOKEN: "{{token}}"
+    ANTHROPIC_API_KEY: ""
+    ANTHROPIC_MODEL: auto
+detach:
+  restore: true
+quirks: [messages, count_tokens]

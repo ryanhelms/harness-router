@@ -1,0 +1,15 @@
+{"name":"short title","prompt":"Generate a title for this conversation about Go streams.","expected":"trivial","stage":"A"}
+{"name":"simple fact","prompt":"What is the capital of France?","expected":"trivial","stage":"B"}
+{"name":"implement","prompt":"Implement a Go function to merge two sorted integer slices and write tests.","expected":"coding","stage":"B"}
+{"name":"debug","prompt":"Debug the off-by-one error in this Python loop and give a patch.","expected":"coding","stage":"B"}
+{"name":"design analysis","prompt":"Evaluate competing distributed consensus designs and reason about their safety tradeoffs under partitions.","expected":"reasoning","stage":"B"}
+{"name":"proof","prompt":"Prove why the proposed graph algorithm terminates and analyze the counterexamples.","expected":"reasoning","stage":"B"}
+{"name":"large corpus","prompt":"Analyze this complete codebase and trace how configuration is propagated.","context_tokens":20000,"expected":"large_context","stage":"A"}
+{"name":"explicit coding tier","prompt":"Review this small change.","model":"coding","expected":"coding","stage":"A"}
+{"name":"inline tier override","prompt":"@reasoning Explain this in depth.","expected":"reasoning","stage":"A"}
+{"name":"local intent","prompt":"@local Help with internal notes.","expected":"private","stage":"A"}
+{"name":"credential detection","prompt":"Classify this test fixture: password=exampleCalibrate123","expected":"private","stage":"A"}
+{"name":"anthropic continuation","protocol":"anthropic","continuation":true,"expected":"coding","stage":"sticky"}
+{"name":"responses continuation","protocol":"responses","continuation":true,"expected":"coding","stage":"sticky"}
+{"name":"chat continuation","protocol":"chat","continuation":true,"expected":"coding","stage":"sticky"}
+{"name":"ambiguous request","prompt":"Can you help me work through this?","acceptable":["trivial","reasoning","default"],"stage":"B"}
