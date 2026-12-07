@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-const version = "0.1.0"
+const version = "0.1.1"
 const help = "harness-router init | start | stop | status | ui | logs | reload | doctor | detect | service <install|uninstall|status> | attach <name|all> | detach <name> | run <name> -- [args...] | print-env <protocol> | test-route <prompt> | eval-router | install-skill | version"
 
 func main() {

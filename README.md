@@ -21,6 +21,14 @@ Install the Claude Code plugin as `harness-router@ryanhelms`, load this director
 
 Read the [setup skill](skills/harness-router/SKILL.md) for calibration and attachment. Build a bundled or thin release using the [vendoring guide](references/vendoring.md). For performance measurements, use `python3 scripts/measure-process.py /absolute/path/to/harness-router` on a macOS or Linux host. On Linux, add `--cold-executable` to evict the executable pages before each start and verify their initial residency with `mincore`.
 
+## Choose models for different work
+
+Open the dashboard with `harness-router ui` and select **Routing rules**. Each tier has an ordered list of configured models. The gateway checks capabilities before choosing a model and uses compatible fallbacks if an upstream fails before streaming.
+
+Add a named rule to route a new human turn by harness, workspace subtree, phrases in the latest prompt, or a combination. All populated conditions must match. Phrases are case-insensitive and any one phrase is sufficient. Put more specific rules first. For example, a rule named **Code review** could match the phrases `review this change` and `review this pull request` and target the `reasoning` tier.
+
+Preview a sample prompt against the draft, then save to apply the rules to the running gateway and persist them in `~/.harness-router/config.yaml`. Preview runs locally without invoking a model. Private requests, explicit overrides, context limits, capability checks and tool continuations retain their routing protections. Open a trace to see which custom rule matched.
+
 ## Follow dashboard development
 
 From the plugin source directory, start a fresh daemon with the development assets and open its UI.

@@ -46,6 +46,13 @@
           return;
         }
         if (revision !== baseline) {
+          // Give the page a synchronous veto: the routing editor cancels this
+          // while a draft is dirty or a save is pending. On a veto the old
+          // baseline stays, so polling retries the same revision next tick.
+          var proceed = window.dispatchEvent(
+            new Event('harness-router:before-dev-reload', { cancelable: true })
+          );
+          if (!proceed) return;
           reloading = true;
           // Plain reload keeps the current URL (path, query, hash — and so
           // any filter state carried there) and the session cookies.

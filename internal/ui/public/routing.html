@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Edit how the harness router assigns work: tier fallback chains, prioritized routing rules and a dry-run preview of the decision.">
+<title>Routing rules</title>
+<link rel="stylesheet" href="routing.css">
+<script src="routing.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to routing rules</a>
+
+<header class="topbar">
+  <p class="wordmark">Harness router</p>
+  <nav class="topnav" aria-label="Console pages">
+    <a href="/">Overview</a>
+    <a href="/routing.html" aria-current="page">Routing rules</a>
+  </nav>
+  <p class="revision">Revision <span class="measured" id="revision">loading</span></p>
+</header>
+
+<main id="main" class="content">
+  <noscript><p class="loading">This editor reads and writes the gateway configuration with JavaScript. Enable it and reload.</p></noscript>
+
+  <div class="pagehead">
+    <h1>Routing rules</h1>
+    <p class="pagehead-note">The first enabled rule that matches a request picks its route. Built-in routing for privacy, explicit overrides, tool continuations and large context runs first and can override a match. Unmatched requests follow session affinity or the automatic classifier.</p>
+  </div>
+
+  <div class="savebar" id="savebar" hidden>
+    <p class="save-state" id="save-state" role="status" aria-live="polite">No unsaved changes</p>
+    <div class="savebar-actions">
+      <button type="button" class="btn" id="discard" disabled>Discard changes</button>
+      <button type="button" class="btn btn--primary" id="save" disabled>Save changes</button>
+    </div>
+  </div>
+
+  <p class="notice notice--ok" id="notice" role="status" hidden></p>
+
+  <div class="notice notice--bad" id="error" role="alert" hidden>
+    <p id="error-msg"></p>
+    <div class="notice-actions">
+      <button type="button" class="btn btn--small" id="error-retry" hidden>Retry loading</button>
+      <button type="button" class="btn btn--small" id="error-reload" hidden>Discard draft and load latest</button>
+      <button type="button" class="btn btn--small" id="error-dismiss">Dismiss</button>
+    </div>
+  </div>
+
+  <p class="loading" id="loading">Loading the routing configuration…</p>
+
+  <div class="workbench" id="workbench" hidden>
+    <div class="policy">
+
+      <section class="block" aria-labelledby="h-rules">
+        <div class="block-head block-head--split">
+          <h2 id="h-rules">Rules</h2>
+          <button type="button" class="btn btn--small" id="add-rule">Add a rule</button>
+        </div>
+        <p class="block-note">Checked top to bottom. Every filled condition must match, and any one phrase is enough. A rule needs at least one condition, and each rule name must be unique.</p>
+        <ol class="rules" id="rules"></ol>
+        <div class="empty empty--invite" id="rules-empty" hidden>
+          <p>No rules yet. Built-in routing for privacy, explicit overrides, tool continuations and large context still runs. Session affinity and the automatic classifier still handle everything else. Add a rule to pin work you recognize to a tier or model of your choice, such as sending code review to your strongest tier.</p>
+          <div class="empty-actions">
+            <button type="button" class="btn btn--primary" id="empty-add">Add a rule</button>
+            <button type="button" class="btn" id="empty-example">Insert an editable example</button>
+          </div>
+          <p class="hint">The example joins the draft only. Nothing is saved until you choose Save changes.</p>
+        </div>
+      </section>
+
+      <section class="block" aria-labelledby="h-tiers">
+        <div class="block-head">
+          <h2 id="h-tiers">Tier chains</h2>
+          <p class="block-note">The gateway tries compatible models in this order. Tiers themselves come from the gateway configuration file.</p>
+        </div>
+        <div id="tiers"></div>
+        <p class="empty" id="tiers-empty" hidden>No tiers are configured yet. Define tiers in the gateway configuration and their chains become editable here.</p>
+      </section>
+
+    </div>
+
+    <aside class="preview" aria-labelledby="h-preview">
+      <h2 id="h-preview">Preview a request</h2>
+      <p class="block-note">Runs the decision against this draft exactly as shown, unsaved edits included. Routing only: no model is invoked and the prompt stays on this machine.</p>
+      <form id="preview-form" novalidate>
+        <div class="field">
+          <label for="pv-prompt">Sample prompt</label>
+          <textarea id="pv-prompt" rows="4" autocomplete="off" spellcheck="false"></textarea>
+          <p class="hint">Matched against rule phrases the way the latest user message would be.</p>
+        </div>
+        <div class="field">
+          <label for="pv-harness">Harness</label>
+          <input id="pv-harness" type="text" autocomplete="off" spellcheck="false">
+          <p class="hint">Optional. Exact harness ID.</p>
+        </div>
+        <div class="field">
+          <label for="pv-cwd">Working directory</label>
+          <input id="pv-cwd" type="text" autocomplete="off" spellcheck="false">
+          <p class="hint">Optional. Absolute path, checked against workspace conditions.</p>
+        </div>
+        <button type="submit" class="btn btn--primary" id="pv-run">Preview route</button>
+      </form>
+      <div class="pv-result" id="pv-result" aria-live="polite"></div>
+    </aside>
+  </div>
+</main>
+
+<div class="auth" id="auth" hidden role="alertdialog" aria-modal="true" aria-labelledby="auth-h" aria-describedby="auth-p">
+  <div class="auth-panel">
+    <h2 id="auth-h">Session needed</h2>
+    <p id="auth-p">The gateway did not accept this session. Run the command below in your terminal to open a fresh, signed link. Unsaved edits stay in this tab until you close it.</p>
+    <p class="auth-cmd measured">harness-router ui</p>
+    <button type="button" class="btn" id="auth-retry">Try again</button>
+  </div>
+</div>
+</body>
+</html>

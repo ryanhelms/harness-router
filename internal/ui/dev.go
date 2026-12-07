@@ -8,14 +8,20 @@ import (
 	"path/filepath"
 )
 
-// Development assets are opt-in and constrained to the three known dashboard
+var developmentFiles = []string{
+	"index.html", "style.css", "app.js",
+	"routing.html", "routing.css", "routing.js",
+	"../dev-reload.js",
+}
+
+// Development assets are opt-in and constrained to the known dashboard
 // resources. The installed binary serves embedded assets by default.
 func (s *Server) UseDevelopmentAssets(root string) error {
 	abs, e := filepath.Abs(root)
 	if e != nil {
 		return e
 	}
-	for _, name := range []string{"index.html", "style.css", "app.js", "../dev-reload.js"} {
+	for _, name := range developmentFiles {
 		fi, e := os.Stat(filepath.Join(abs, name))
 		if e != nil || !fi.Mode().IsRegular() {
 			return fmt.Errorf("missing dashboard asset %s", name)
@@ -26,7 +32,7 @@ func (s *Server) UseDevelopmentAssets(root string) error {
 }
 func (s *Server) revision() (string, error) {
 	h := sha256.New()
-	for _, name := range []string{"index.html", "style.css", "app.js", "../dev-reload.js"} {
+	for _, name := range developmentFiles {
 		b, e := os.ReadFile(filepath.Join(s.devRoot, name))
 		if e != nil {
 			return "", e
@@ -40,7 +46,7 @@ func (s *Server) asset(name string) ([]byte, error) {
 		return assets.ReadFile("public/" + name)
 	}
 	b, e := os.ReadFile(filepath.Join(s.devRoot, name))
-	if e != nil || name != "app.js" {
+	if e != nil || (name != "app.js" && name != "routing.js") {
 		return b, e
 	}
 	client, e := os.ReadFile(filepath.Join(s.devRoot, "..", "dev-reload.js"))

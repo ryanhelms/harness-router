@@ -28,6 +28,8 @@ Apply changes with `reload` for a running daemon. Repeat calibration until the f
 
 ## Connect the harness
 
+To configure model selection by work type, open **Routing rules** in the authenticated dashboard. Choose the model order for each tier. Add rules for a harness, workspace subtree or prompt phrases, order them by priority, and preview representative prompts before saving. A preview that requires automatic classification leaves the classified tier unresolved. Saving applies the rules immediately to new decisions.
+
 For a supported harness, use `attach <name>` and `run <name> -- [args...]`. For an unrecognized CLI or IDE, run `print-env <protocol> --harness <slug> --cwd <path>` and map the returned base URL, auth and model selection to the harness. The context prefix carries the workspace through clients with limited header support. A reusable adapter starts from an existing YAML manifest with the same protocol and config strategy.
 
 Run `doctor` and use `ui` to open the authenticated dashboard. Display the daemon's URL from `status`, keeping the one-time UI ticket private. Select the workspace and confirm a real request appears with its expected tier and backend. `detach <name>` removes the attachment. When the user wants auto-start or a clean port-80 URL, follow the OS service reference and check `service status` afterward.

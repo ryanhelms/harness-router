@@ -11,11 +11,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"net/url"
+	"path"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
 )
 
@@ -103,6 +104,8 @@ func (c *credentials) session(r *http.Request) (time.Time, bool) {
 }
 
 type Server struct {
+	routing   *config.Store
+	home      string
 	devRoot   string
 	store     *telemetry.Store
 	timeoutMS func() int
@@ -112,6 +115,22 @@ type Server struct {
 func New(store *telemetry.Store, timeoutMS func() int) *Server {
 	return &Server{store: store, timeoutMS: timeoutMS, auth: credentials{tickets: make(map[[32]byte]time.Time), sessions: make(map[[32]byte]time.Time)}}
 }
+
+// WithRouting connects the dashboard editor to the live ingress configuration.
+func (s *Server) WithRouting(store *config.Store, home string) *Server {
+	s.routing, s.home = store, home
+	return s
+}
+
+// Handles identifies dashboard endpoints before the proxy's bearer-token check.
+func Handles(p string) bool {
+	switch p {
+	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/_router/ui/exchange", "/_router/dev/revision":
+		return true
+	}
+	return strings.HasPrefix(p, "/api/")
+}
+
 func (s *Server) MintTicket() (string, error) { return s.auth.mint() }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -120,7 +139,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
 	switch r.URL.Path {
-	case "/", "/index.html", "/app.js", "/style.css":
+	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css":
 		// This public login shell exchanges the fragment ticket before loading
 		// any directory, backend name or decision. It contains no user data.
 		if !method(w, r, http.MethodGet, http.MethodHead) {
@@ -135,8 +154,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		ct := map[string]string{"index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
-		w.Header().Set("Content-Type", ct[file])
+		ct := map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
+		w.Header().Set("Content-Type", ct[path.Ext(file)])
 		if r.Method != http.MethodHead {
 			w.Write(b)
 		}
@@ -163,6 +182,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.exchange(w, r)
+	case "/api/routing", "/api/routing/preview":
+		s.serveRouting(w, r)
 	case "/api/paths", "/api/metrics", "/api/events/stream":
 		if !method(w, r, http.MethodGet) {
 			return
@@ -249,16 +270,9 @@ func writeJSON(w http.ResponseWriter, v any) {
 func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 	// Browsers send Origin on POST. Reject cross-origin redemption independent
 	// of SameSite, including another service on the same localhost hostname.
-	if origin := r.Header.Get("Origin"); origin != "" {
-		u, e := url.Parse(origin)
-		scheme := "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		if e != nil || u.Scheme != scheme || !strings.EqualFold(u.Host, r.Host) || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
-			http.Error(w, "Origin denied", http.StatusForbidden)
-			return
-		}
+	if len(r.Header.Values("Origin")) > 0 && !sameOrigin(r) {
+		http.Error(w, "Origin denied", http.StatusForbidden)
+		return
 	}
 	mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if mt != "application/json" {

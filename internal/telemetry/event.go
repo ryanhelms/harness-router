@@ -27,6 +27,7 @@ type Event struct {
 	Tier             string    `json:"tier"`
 	Confidence       float64   `json:"confidence"`
 	Reason           string    `json:"reason"`
+	MatchedRule      string    `json:"matched_rule,omitempty"`
 	DecisionBackend  string    `json:"decision_backend"`
 	DecisionMS       float64   `json:"decision_ms"`
 	Backend          string    `json:"backend"`

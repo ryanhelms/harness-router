@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 )
 
@@ -37,6 +39,7 @@ type Config struct {
 	LargeTokens     int                 `yaml:"large_context_tokens"`
 	Stickiness      string              `yaml:"stickiness"`
 	PrivatePaths    []string            `yaml:"private_paths"`
+	Rules           []Rule              `yaml:"rules,omitempty" json:"rules,omitempty"`
 	DecisionPrompt  string              `yaml:"decision_prompt,omitempty"`
 	Port80          bool                `yaml:"port_80"`
 	Mirror          bool                `yaml:"jsonl_mirror"`
@@ -104,6 +107,10 @@ func LoadEnv(home string) error {
 	return nil
 }
 func Atomic(path string, b []byte, mode os.FileMode) error {
+	return atomicChecked(path, b, mode, nil)
+}
+
+func atomicChecked(path string, b []byte, mode os.FileMode, check func() error) error {
 	f, e := os.CreateTemp(filepath.Dir(path), ".router-*")
 	if e != nil {
 		return e
@@ -121,6 +128,11 @@ func Atomic(path string, b []byte, mode os.FileMode) error {
 	}
 	if ce != nil {
 		return ce
+	}
+	if check != nil {
+		if e := check(); e != nil {
+			return e
+		}
 	}
 	return os.Rename(f.Name(), path)
 }
@@ -172,46 +184,60 @@ func (c *Config) Validate() error {
 	if c.DecisionTimeout <= 0 || c.Confidence < 0 || c.Confidence > 1 || c.CacheTokens < 0 || c.LargeTokens <= 0 || (c.Stickiness != "session" && c.Stickiness != "turn") {
 		return errors.New("invalid routing thresholds or stickiness")
 	}
-	return nil
+	return c.validateRules()
 }
 
-type Store struct{ atomic.Pointer[Config] }
+type Store struct {
+	atomic.Pointer[Config]
+	mu sync.Mutex // Serialize configuration publication with disk reloads and editor saves.
+}
 
 func (s *Store) Reload(home string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	b, e := os.ReadFile(filepath.Join(home, "config.yaml"))
 	if e != nil {
 		return e
 	}
+	c, e := decodeConfig(b)
+	if e != nil {
+		return e
+	}
+	s.Store(c)
+	return nil
+}
+
+func decodeConfig(b []byte) (*Config, error) {
 	c := Defaults()
 	c.Models = nil
 	c.Tiers = nil
-	d := yaml.NewDecoder(strings.NewReader(string(b)))
+	d := yaml.NewDecoder(bytes.NewReader(b))
 	d.KnownFields(true)
-	if e = d.Decode(c); e != nil {
-		return e
+	if e := d.Decode(c); e != nil {
+		return nil, e
 	}
 	for i, p := range c.PrivatePaths {
 		if p == "~" || strings.HasPrefix(p, "~/") {
 			h, err := os.UserHomeDir()
 			if err != nil {
-				return err
+				return nil, err
 			}
 			p = filepath.Join(h, strings.TrimPrefix(strings.TrimPrefix(p, "~"), "/"))
 		}
 		if !filepath.IsAbs(p) {
-			return errors.New("private_paths must use absolute paths")
+			return nil, errors.New("private_paths must use absolute paths")
 		}
 		clean, err := filepath.EvalSymlinks(p)
 		if err != nil {
-			return fmt.Errorf("resolve private path %q: %w", p, err)
+			return nil, fmt.Errorf("resolve private path %q: %w", p, err)
 		}
 		c.PrivatePaths[i] = clean
 	}
-	if e = c.Validate(); e != nil {
-		return e
+	if e := c.Validate(); e != nil {
+		return nil, e
 	}
-	s.Store(c)
-	return nil
+	c.PrepareRules()
+	return c, nil
 }
 func Within(root, path string) bool {
 	if root == "" || path == "" {

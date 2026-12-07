@@ -14,7 +14,7 @@ func TestDevelopmentAssetsReloadAndProductionIsolation(t *testing.T) {
 	dir := t.TempDir()
 	public := filepath.Join(dir, "public")
 	os.Mkdir(public, 0700)
-	for _, n := range []string{"app.js", "index.html", "style.css"} {
+	for _, n := range []string{"app.js", "index.html", "style.css", "routing.html", "routing.css", "routing.js"} {
 		os.WriteFile(filepath.Join(public, n), []byte(n), 0600)
 	}
 	os.WriteFile(filepath.Join(dir, "dev-reload.js"), []byte("const revision='__HARNESS_ROUTER_DEV_REVISION__';"), 0600)
@@ -43,6 +43,15 @@ func TestDevelopmentAssetsReloadAndProductionIsolation(t *testing.T) {
 	if before == after {
 		t.Fatal("edit did not change revision")
 	}
+	os.WriteFile(filepath.Join(public, "routing.css"), []byte("body{display:block}"), 0600)
+	rulesRevision, err := srv.revision()
+	if err != nil || after == rulesRevision {
+		t.Fatalf("rule editor edit did not advance revision: %v", err)
+	}
+	editor, err := srv.asset("routing.js")
+	if err != nil || !bytes.Contains(editor, []byte(rulesRevision)) {
+		t.Fatalf("rule editor reload client is missing: %v", err)
+	}
 	ticket, e := srv.MintTicket()
 	if e != nil {
 		t.Fatal(e)
@@ -54,7 +63,7 @@ func TestDevelopmentAssetsReloadAndProductionIsolation(t *testing.T) {
 	r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
 	w = httptest.NewRecorder()
 	srv.ServeHTTP(w, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), after) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), rulesRevision) {
 		t.Fatal(w.Code, w.Body.String())
 	}
 }

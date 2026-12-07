@@ -3,19 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Live console for the harness router gateway: routing decisions, token usage, cache efficiency and reliability per workspace.">
+<meta name="description" content="Operator console for the harness router gateway: live request outcomes, upstream latency, cache efficiency and routing decisions per workspace.">
 <title>Harness router console</title>
 <link rel="stylesheet" href="style.css">
 <script src="app.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to traces</a>
+<a class="skip" href="#main">Skip to content</a>
 
 <header class="topbar">
   <p class="wordmark">Harness router</p>
-  <p class="scope-note" id="scope-note">All workspaces</p>
-  <p class="chip chip--cool topbar-conn"><span class="measured" id="conn">connecting</span></p>
-  <button type="button" class="btn btn--small" id="sidebar-toggle" aria-expanded="true" aria-controls="sidebar">Scope and filters</button>
+  <nav class="section-nav" aria-label="Sections">
+    <a href="#overview">Overview</a>
+    <a href="#h-traces">Traces</a>
+    <a href="/routing.html">Routing rules</a>
+  </nav>
+  <div class="topbar-tools">
+    <p class="tz measured" id="tz-note"></p>
+    <div class="picker">
+      <div class="seg" role="group" aria-label="Time range">
+        <button type="button" class="seg-btn" data-range="15m" aria-pressed="false" aria-label="Last 15 minutes">15m</button>
+        <button type="button" class="seg-btn" data-range="1h" aria-pressed="true" aria-label="Last hour">1h</button>
+        <button type="button" class="seg-btn" data-range="6h" aria-pressed="false" aria-label="Last 6 hours">6h</button>
+        <button type="button" class="seg-btn" data-range="24h" aria-pressed="false" aria-label="Last 24 hours">24h</button>
+        <button type="button" class="seg-btn" data-range="all" aria-pressed="false" aria-label="All recorded events">All</button>
+        <button type="button" class="seg-btn" id="range-custom" aria-pressed="false" aria-expanded="false" aria-controls="range-pop">Custom</button>
+      </div>
+      <div class="picker-pop" id="range-pop" hidden>
+        <div class="field">
+          <label for="f-since">From</label>
+          <input id="f-since" name="since" type="datetime-local" step="1">
+        </div>
+        <div class="field">
+          <label for="f-until">To</label>
+          <input id="f-until" name="until" type="datetime-local" step="1">
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn--primary btn--small" id="range-apply">Apply range</button>
+          <button type="button" class="btn btn--small" id="range-close">Cancel</button>
+        </div>
+      </div>
+    </div>
+    <p class="chip chip--cool topbar-conn"><span class="measured" id="conn">connecting</span></p>
+    <button type="button" class="btn btn--small" id="sidebar-toggle" aria-expanded="true" aria-controls="sidebar">Filters</button>
+  </div>
 </header>
 
 <div class="shell">
@@ -32,14 +63,6 @@
 
     <form class="side-block" id="filters" aria-labelledby="h-filters">
       <h2 id="h-filters">Filters</h2>
-      <div class="field">
-        <label for="f-since">Since</label>
-        <input id="f-since" name="since" type="datetime-local" step="1">
-      </div>
-      <div class="field">
-        <label for="f-until">Until</label>
-        <input id="f-until" name="until" type="datetime-local" step="1">
-      </div>
       <div class="field">
         <label for="f-harness">Harness</label>
         <input id="f-harness" name="harness" type="text" autocomplete="off" spellcheck="false">
@@ -58,7 +81,7 @@
         </select>
       </div>
       <div class="field">
-        <label for="f-status">Status</label>
+        <label for="f-status">Status code</label>
         <input id="f-status" name="status" type="number" min="100" max="599" inputmode="numeric" placeholder="200">
       </div>
       <div class="form-actions">
@@ -76,32 +99,79 @@
       <button type="button" class="btn btn--small" id="load-retry">Retry</button>
     </div>
 
-    <section class="panels readings" aria-labelledby="h-readings">
-      <h2 class="visually-hidden" id="h-readings">Window readings</h2>
-      <div class="panel panel--hero">
-        <p class="panel-label">Cache hit rate</p>
-        <p class="reading"><span id="kpi-cache" class="is-pending">pending</span><span class="reading-unit" id="kpi-cache-unit" hidden>%</span></p>
-        <p class="reading-note" id="kpi-cache-note">cache reads over input tokens in this window</p>
+    <div class="pills" id="pills" hidden role="group" aria-label="Active filters"></div>
+
+    <section class="panels readings" id="overview" aria-label="Window summary">
+      <div class="panel stat">
+        <p class="panel-label">Requests</p>
+        <p class="stat-value measured is-pending" id="kpi-req">awaiting data</p>
+        <p class="stat-note" id="kpi-req-note"></p>
       </div>
       <div class="panel stat">
-        <p class="panel-label">Events in window</p>
-        <p class="stat-value measured is-pending" id="kpi-events">pending</p>
+        <p class="panel-label">Error rate</p>
+        <p class="stat-value measured is-pending" id="kpi-err">awaiting data</p>
+        <p class="stat-note" id="kpi-err-note"></p>
+      </div>
+      <div class="panel stat">
+        <p class="panel-label">Time to first token p95</p>
+        <p class="stat-value measured is-pending" id="kpi-ttft">awaiting data</p>
+        <p class="stat-note" id="kpi-ttft-note"></p>
+      </div>
+      <div class="panel stat">
+        <p class="panel-label">Duration p95</p>
+        <p class="stat-value measured is-pending" id="kpi-dur">awaiting data</p>
+        <p class="stat-note" id="kpi-dur-note"></p>
+      </div>
+      <div class="panel stat">
+        <p class="panel-label">Cache hit rate</p>
+        <p class="stat-value measured is-pending" id="kpi-cache">awaiting data</p>
+        <p class="stat-note" id="kpi-cache-note"></p>
       </div>
       <div class="panel stat">
         <p class="panel-label">Failovers</p>
-        <p class="stat-value measured is-pending" id="kpi-failovers">pending</p>
-      </div>
-      <div class="panel stat">
-        <p class="panel-label">Classifier fallbacks</p>
-        <p class="stat-value measured is-pending" id="kpi-fallbacks">pending</p>
-      </div>
-      <div class="panel stat">
-        <p class="panel-label">Privacy blocks</p>
-        <p class="stat-value measured is-pending" id="kpi-privacy">pending</p>
+        <p class="stat-value measured is-pending" id="kpi-fail">awaiting data</p>
+        <p class="stat-note" id="kpi-fail-note"></p>
       </div>
     </section>
 
     <p class="dropped measured" id="dropped" hidden></p>
+
+    <section class="panels charts-row charts-row--primary" aria-label="Request outcomes and latency over time">
+      <div class="panel chart-panel">
+        <div class="chart-head">
+          <h2>Requests by outcome</h2>
+          <p class="chart-note" id="requests-note"></p>
+        </div>
+        <ul class="legend" id="requests-legend"></ul>
+        <div class="chart" id="chart-requests"></div>
+      </div>
+      <div class="panel chart-panel">
+        <div class="chart-head">
+          <h2>Upstream latency p95</h2>
+          <p class="chart-note" id="latency-note"></p>
+        </div>
+        <ul class="legend" id="latency-legend"></ul>
+        <div class="chart" id="chart-latency"></div>
+      </div>
+    </section>
+
+    <section class="panels charts-row charts-row--thirds" aria-label="Breakdowns by harness, backend and status">
+      <div class="panel chart-panel">
+        <h2>By harness</h2>
+        <p class="chart-note">Click a harness to filter the window to it</p>
+        <div id="bk-harness"></div>
+      </div>
+      <div class="panel chart-panel">
+        <h2>By backend</h2>
+        <p class="chart-note">Unrouted rows failed before any backend was selected</p>
+        <div id="bk-backend"></div>
+      </div>
+      <div class="panel chart-panel">
+        <h2>By status</h2>
+        <p class="chart-note">Click a code to filter the window to it</p>
+        <div id="bk-status"></div>
+      </div>
+    </section>
 
     <section class="panels charts-row" aria-label="Token and mix charts">
       <div class="panel chart-panel chart-panel--wide">
@@ -137,24 +207,24 @@
         <h2>Reliability and cache efficiency</h2>
         <p class="chart-note">Bars count failovers, classifier fallbacks and privacy blocks per interval on the left axis; the line reads cache hit percent of input tokens on the right axis</p>
         <ul class="legend">
-          <li><span class="swatch swatch--bad"></span>Failovers (count)</li>
-          <li><span class="swatch swatch--amber"></span>Classifier fallbacks (count)</li>
-          <li><span class="swatch swatch--cool"></span>Privacy blocks (count)</li>
-          <li><span class="swatch swatch--line-ok"></span>Cache hit (% of input tokens)</li>
+          <li><span class="swatch swatch--bad"></span><span id="leg-fo">Failovers</span></li>
+          <li><span class="swatch swatch--warn"></span><span id="leg-fb">Classifier fallbacks</span></li>
+          <li><span class="swatch swatch--cool"></span><span id="leg-pb">Privacy blocks</span></li>
+          <li><span class="swatch swatch--line-cache"></span>Cache hit (% of input tokens)</li>
         </ul>
         <div class="chart" id="chart-reliability"></div>
       </div>
     </section>
 
-    <section class="panels charts-row" aria-label="Latency charts">
+    <section class="panels charts-row" aria-label="Latency percentile charts">
       <div class="panel chart-panel">
         <h2>Decision latency</h2>
-        <p class="chart-note">P50 and P95 against the decision timeout</p>
+        <p class="chart-note">p50 and p95 against the decision timeout</p>
         <div class="chart" id="chart-decision"></div>
       </div>
       <div class="panel chart-panel">
-        <h2>Upstream latency</h2>
-        <p class="chart-note">Time to first token and full duration</p>
+        <h2>Upstream percentiles</h2>
+        <p class="chart-note">Time to first token and full duration, routed requests only</p>
         <div class="chart" id="chart-upstream"></div>
       </div>
     </section>

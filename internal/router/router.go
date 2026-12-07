@@ -23,6 +23,7 @@ type Decision struct {
 	Tier            string   `json:"tier"`
 	Confidence      float64  `json:"confidence"`
 	Reason          string   `json:"reason"`
+	MatchedRule     string   `json:"matched_rule,omitempty"`
 	DecisionBackend string   `json:"decision_backend"`
 	DecisionMS      float64  `json:"decision_ms"`
 	Fallback        bool     `json:"decision_fallback"`
@@ -164,7 +165,17 @@ func parse(s string) (verdict, error) {
 	}
 	return v, nil
 }
-func (e *Engine) Route(ctx context.Context, c *config.Config, r *ir.Request) (d Decision) {
+func (e *Engine) Route(ctx context.Context, c *config.Config, r *ir.Request) Decision {
+	return e.route(ctx, c, r, false)
+}
+
+// PreviewRules evaluates deterministic routing with no session state or model
+// calls. A stage B result with no tier means classification would be required.
+func PreviewRules(c *config.Config, r *ir.Request) Decision {
+	return New(nil).route(context.Background(), c, r, true)
+}
+
+func (e *Engine) route(ctx context.Context, c *config.Config, r *ir.Request, preview bool) (d Decision) {
 	start := time.Now()
 	defer func() { d.DecisionMS = float64(time.Since(start).Nanoseconds()) / 1e6 }()
 	s := e.prior(r)
@@ -180,20 +191,23 @@ func (e *Engine) Route(ctx context.Context, c *config.Config, r *ir.Request) (d 
 			name := strings.TrimPrefix(word, "@")
 			if name == "local" || name == "private" {
 				local = true
-				r.Strip(word)
-				continue
-			}
-			if _, ok := c.Tiers[name]; ok {
+			} else if _, ok := c.Tiers[name]; ok {
 				tag = name
-				r.Strip(word)
-				continue
-			}
-			for id := range c.Models {
-				if strings.HasPrefix(id, name+"/") {
-					provider = name
-					r.Strip(word)
-					break
+			} else {
+				found := false
+				for id := range c.Models {
+					if strings.HasPrefix(id, name+"/") {
+						provider = name
+						found = true
+						break
+					}
 				}
+				if !found {
+					continue
+				}
+			}
+			if !preview {
+				r.Strip(word)
 			}
 		}
 	}
@@ -233,15 +247,33 @@ func (e *Engine) Route(ctx context.Context, c *config.Config, r *ir.Request) (d 
 	case !r.NewHuman:
 		tier = "default"
 		d.Reason = "Non-human continuation"
-	case utility(r):
-		tier = "trivial"
-		d.Reason = "Background utility"
-	case c.Stickiness == "session" && s.Backend != "":
-		d.Stage = "sticky"
-		tier = s.Tier
-		d.Reason = "Session affinity"
 	default:
+		if rule := workRule(c, r); rule != nil {
+			tier = rule.Target
+			d.Private = tier == "private"
+			d.MatchedRule = rule.Name
+			d.Reason = "Matched work rule " + rule.Name
+			break
+		}
+		if utility(r) {
+			tier = "trivial"
+			d.Reason = "Background utility"
+			break
+		}
+		if c.Stickiness == "session" && s.Backend != "" {
+			d.Stage = "sticky"
+			tier = s.Tier
+			d.Reason = "Session affinity"
+			break
+		}
 		d.Stage = "B"
+		if preview {
+			d.Confidence = 0
+			d.SchemaValid = false
+			d.Reason = "Automatic classification required"
+			d.Chain = []string{}
+			return d
+		}
 		d.Fallback = true
 		d.SchemaValid = false
 		tier = "default"
@@ -314,6 +346,28 @@ func (e *Engine) Route(ctx context.Context, c *config.Config, r *ir.Request) (d 
 	}
 	return d
 }
+
+func workRule(c *config.Config, r *ir.Request) *config.Rule {
+	if len(c.Rules) == 0 {
+		return nil
+	}
+	if len(r.Messages) == 0 {
+		return c.MatchRule(r.Harness, r.Cwd, r.Prompt)
+	}
+	// Prompt can refer to an older turn when the user supplies only media.
+	// Use the current message's text blocks; tool results are never selectors.
+	latest := r.Messages[len(r.Messages)-1]
+	var text []string
+	if latest.Role == "user" {
+		for _, b := range latest.Blocks {
+			if b.Kind == "text" {
+				text = append(text, b.Text)
+			}
+		}
+	}
+	return c.MatchRule(r.Harness, r.Cwd, strings.Join(text, "\n"))
+}
+
 func utility(r *ir.Request) bool {
 	if r.NeedsTools {
 		return false

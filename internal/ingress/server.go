@@ -48,7 +48,7 @@ type Server struct {
 
 func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
 	cli := egress.New()
-	return &Server{history: newHistory(), Config: c, Engine: router.New(cli), Client: cli, Log: log, UI: ui.New(log, func() int { return c.Load().DecisionTimeout }), Token: token, Home: home, contexts: map[string]Workspace{}}
+	return &Server{history: newHistory(), Config: c, Engine: router.New(cli), Client: cli, Log: log, UI: ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home), Token: token, Home: home, contexts: map[string]Workspace{}}
 }
 func (s *Server) Close() { s.history.close() }
 
@@ -188,7 +188,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if p == "/" || strings.HasPrefix(p, "/api/") || p == "/app.js" || p == "/style.css" || (p == "/_router/ui/exchange" || p == "/_router/dev/revision") {
+	if ui.Handles(p) {
 		s.UI.ServeHTTP(w, r)
 		return
 	}
@@ -359,7 +359,12 @@ func (s *Server) proxy(w http.ResponseWriter, httpReq *http.Request, r *ir.Reque
 	defer finishHistory()
 	d := s.Engine.Route(ctx, c, r)
 	upstreamStart := time.Now()
-	ev := telemetry.Event{Timestamp: started.UTC(), Cwd: r.Cwd, RepoRoot: r.Repo, Harness: r.Harness, Stage: d.Stage, Tier: d.Tier, Confidence: d.Confidence, Reason: d.MetadataReason(), DecisionBackend: d.DecisionBackend, DecisionMS: d.DecisionMS, DecisionFallback: d.Fallback, Protocol: r.Protocol, Status: 503}
+	ev := telemetry.Event{
+		Timestamp: started.UTC(), Cwd: r.Cwd, RepoRoot: r.Repo, Harness: r.Harness,
+		Stage: d.Stage, Tier: d.Tier, Confidence: d.Confidence, Reason: d.MetadataReason(),
+		MatchedRule: d.MatchedRule, DecisionBackend: d.DecisionBackend, DecisionMS: d.DecisionMS,
+		DecisionFallback: d.Fallback, Protocol: r.Protocol, Status: 503,
+	}
 	defer func() { ev.DurationMS = ms(upstreamStart); s.Log.Record(ev) }()
 	if len(d.Chain) == 0 {
 		ev.PrivacyBlocked = d.Private

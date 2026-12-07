@@ -1,6 +1,6 @@
 {
   "name": "harness-router",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local LLM routing and live decision calibration for coding harnesses.",
   "author": {
     "name": "ryanhelms"
