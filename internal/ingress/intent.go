@@ -12,12 +12,12 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/egress"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/harnesses"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/router"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/sessions"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/egress"
+	"github.com/ryanhelms/harness-router/internal/harnesses"
+	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/router"
+	"github.com/ryanhelms/harness-router/internal/sessions"
 )
 
 var startNative = regexp.MustCompile(`(?i)^(?:please\s+)?(?:start|open|launch|create)\s+(?:(?:a|an|new)\s+){0,2}([a-z][a-z0-9 -]{0,70}?)\s+(?:native\s+)?session[.!]?$`)

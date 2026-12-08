@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/ir"
 	"io"
 	"strings"
 )

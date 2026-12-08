@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/config"
 )
 
 const mingRevision = "167212531758b9eabe443fdddc548c11d2281e22"

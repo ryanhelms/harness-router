@@ -16,9 +16,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/router"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/router"
 )
 
 // A retained response is scoped to the calling harness and canonical directory.

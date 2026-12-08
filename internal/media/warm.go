@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	bundle "github.com/ryanhelms/marketplace/plugins/harness-router"
+	bundle "github.com/ryanhelms/harness-router"
 )
 
 //go:embed warm_protocol.py

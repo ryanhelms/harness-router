@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/operation"
+	"github.com/ryanhelms/harness-router/internal/operation"
 	"io"
 	"os"
 	"path/filepath"

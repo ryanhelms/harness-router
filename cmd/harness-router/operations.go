@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/harnesses"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/operation"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/service"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/harnesses"
+	"github.com/ryanhelms/harness-router/internal/operation"
+	"github.com/ryanhelms/harness-router/internal/service"
 )
 
 func terminalInput(in io.Reader) bool {

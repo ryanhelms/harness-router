@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/media"
 )
 
 type jobReceipt struct {

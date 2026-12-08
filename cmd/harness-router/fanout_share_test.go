@@ -14,17 +14,30 @@ import (
 
 const fixtureFan = "fan_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
+// busSourceEnv names an agent-bus plugin directory at the pinned version, for example a
+// marketplace checkout's plugins/agent-bus. Tests that run the real CLI skip without it.
+const busSourceEnv = "HARNESS_ROUTER_AGENT_BUS_SOURCE"
+
 func busSource(t *testing.T) string {
 	t.Helper()
-	root, err := filepath.Abs("../../../agent-bus")
-	if err != nil {
-		t.Fatal(err)
+	root, ok := optionalBusSource(t)
+	if !ok {
+		t.Skip("set " + busSourceEnv + " to an agent-bus " + bundledBusVersion + " plugin directory")
+	}
+	return root
+}
+
+func optionalBusSource(t *testing.T) (string, bool) {
+	t.Helper()
+	root := os.Getenv(busSourceEnv)
+	if root == "" {
+		return "", false
 	}
 	real, err := filepath.EvalSymlinks(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return real
+	return real, true
 }
 
 func fixtureFile(t *testing.T, file string, v any) {
@@ -147,8 +160,7 @@ func TestShareValidatesDestinationBeforeReadingResults(t *testing.T) {
 }
 
 func TestBusPackagePinAndChildEnvironment(t *testing.T) {
-	root := busSource(t)
-	if verifiedBusFiles(root, bundledBusHash) == nil {
+	if root, ok := optionalBusSource(t); ok && verifiedBusFiles(root, bundledBusHash) == nil {
 		t.Fatal("bundled Agent Bus pin differs from runtime code")
 	}
 	dir, err := filepath.EvalSymlinks(t.TempDir())

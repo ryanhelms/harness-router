@@ -1,6 +1,8 @@
-module github.com/ryanhelms/marketplace/plugins/harness-router
+module github.com/ryanhelms/harness-router
 
 go 1.23.0
+
+toolchain go1.27.3
 
 require (
 	github.com/pelletier/go-toml/v2 v2.2.3

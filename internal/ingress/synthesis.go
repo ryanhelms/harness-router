@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/sessions"
+	"github.com/ryanhelms/harness-router/internal/sessions"
 )
 
 type synthesisAnswer struct {

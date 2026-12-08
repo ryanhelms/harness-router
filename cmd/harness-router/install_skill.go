@@ -16,9 +16,9 @@ import (
 	"runtime"
 	"strings"
 
-	bundle "github.com/ryanhelms/marketplace/plugins/harness-router"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/service"
+	bundle "github.com/ryanhelms/harness-router"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/service"
 )
 
 func installSkill(args []string) error {

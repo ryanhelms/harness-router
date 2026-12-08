@@ -6,10 +6,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/egress"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/router"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/egress"
+	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/router"
 )
 
 // Exercise the same starter policy used by enable-images with real System One

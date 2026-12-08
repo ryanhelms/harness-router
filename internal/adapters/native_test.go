@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/service"
+	"github.com/ryanhelms/harness-router/internal/service"
 )
 
 func TestNativeRunPreservesProviderAndRefusesUnsupported(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
+	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 
 func postReceipt(t *testing.T, s *Server, n NativeCompletion) (int, bool) {

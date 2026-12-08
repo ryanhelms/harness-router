@@ -280,6 +280,7 @@ Each phase is one or more pull requests with no unplanned behaviour change. The 
 | 6 | Shadow mode and evaluation sets | Safe rollout |
 | 7 | Process host: sandbox-enforced locality, limits, revocation; TypeScript and Python SDKs; public repository | Third-party plugins |
 | 8 | Remaining private extractions, layers and remote stores, `kernel.rules.matcher`, `kernel.state`, sinks, native-turn version 2 | Full plugin surface |
+| 8 | `agent-bus-share` trusts the agent-bus that the marketplace installed, checked against the runtime checksums that agent-bus publishes with each release, in place of the router's compiled-in hash | Agent-bus releases no longer need a router release |
 
 ## Risks
 

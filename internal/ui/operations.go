@@ -12,7 +12,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/operation"
+	"github.com/ryanhelms/harness-router/internal/operation"
 )
 
 type limitedCLI struct{ bytes.Buffer }
