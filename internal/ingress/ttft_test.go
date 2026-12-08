@@ -112,19 +112,20 @@ func BenchmarkTTFT50(b *testing.B) {
 	}))
 	defer upstream.Close()
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	for id, m := range c.Models {
 		m.URL = upstream.URL
 		m.Protocol = "chat"
 		c.Models[id] = m
 	}
-	var cfg config.Store
-	cfg.Store(c)
+	home := b.TempDir()
+	cfg := fixtureConfig(b, home, c)
 	s, err := telemetry.Open(b.TempDir(), false)
 	if err != nil {
 		b.Fatal(err)
 	}
 	defer s.Close()
-	gateway := ingress.New(&cfg, b.TempDir(), "ttft-benchmark", s)
+	gateway := ingress.New(cfg, home, "ttft-benchmark", s)
 	host := httptest.NewServer(gateway)
 	defer host.Close()
 	defer gateway.Client.HTTP.CloseIdleConnections()

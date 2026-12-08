@@ -14,6 +14,7 @@ import (
 
 func TestWorkRuleOrderSelectorsAndSessionAffinity(t *testing.T) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	root := t.TempDir()
 	canonical, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -22,7 +23,7 @@ func TestWorkRuleOrderSelectorsAndSessionAffinity(t *testing.T) {
 	local := c.Decision[0]
 	c.Rules = []config.Rule{
 		{Name: "Off", Keywords: []string{"review"}, Target: "reasoning"},
-		{Name: "Review", Enabled: true, Harness: "codex", Workspace: root, Keywords: []string{"PATCH [v2].", "ΟΣ"}, Target: local},
+		{Name: "Review", Enabled: true, Harness: "codex", Workspace: canonical, Keywords: []string{"PATCH [v2].", "ΟΣ"}, Target: local},
 		{Name: "Other requests", Enabled: true, Harness: "codex", Target: "trivial"},
 	}
 	c.PrepareRules()
@@ -63,6 +64,7 @@ func TestWorkRuleOrderSelectorsAndSessionAffinity(t *testing.T) {
 
 func TestRuleReadsOnlyLatestHumanText(t *testing.T) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	c.Rules = []config.Rule{{Name: "Review", Enabled: true, Keywords: []string{"REVIEW"}, Target: "coding"}}
 	for _, tc := range []struct {
 		name, proto, raw string
@@ -91,6 +93,7 @@ func TestRuleReadsOnlyLatestHumanText(t *testing.T) {
 
 func TestRulePreservesHardRoutingAndPreviewIsReadOnly(t *testing.T) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	local := c.Decision[0]
 	c.Rules = []config.Rule{{Name: "All codex", Enabled: true, Harness: "codex", Target: "coding"}}
 	for _, tc := range []struct {

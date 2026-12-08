@@ -1,8 +1,11 @@
 {
   "name": "harness-router",
-  "description": "Route coding harnesses through one private, cache-aware local LLM gateway.",
+  "description": "Route models by workspace, supervise native coding sessions, and stream Claude Code, Codex, and Gemini fan-outs.",
   "author": {
     "name": "ryanhelms"
   },
-  "skills": "./skills/"
+  "skills": "./skills/",
+  "hooks": "./hooks/claude-code.json",
+  "mcpServers": "./.mcp.json",
+  "version": "0.1.2"
 }

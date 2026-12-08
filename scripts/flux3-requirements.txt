@@ -1,0 +1,3 @@
+# Shared weights-independent MLX, tokenizer and Pillow wheels.
+-r ming-requirements.txt
+flux3-mlx==0.1.0 --hash=sha256:32e7218fa71a8e3cae4542cb436d92f8e36cc5fb23ce37e32126bc3cfc0206ee

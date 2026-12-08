@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/buildinfo"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
 )
 
@@ -29,13 +30,14 @@ import (
 const rendezvous = "127.0.0.1:47239"
 
 type Runtime struct {
-	AdapterPort int       `json:"adapter_port"`
-	PID         int       `json:"pid"`
-	URL         string    `json:"url"`
-	Host        string    `json:"host"`
-	Port        int       `json:"port"`
-	StartedAt   time.Time `json:"started_at"`
-	Version     string    `json:"version"`
+	AdapterPort int                 `json:"adapter_port"`
+	PID         int                 `json:"pid"`
+	URL         string              `json:"url"`
+	Host        string              `json:"host"`
+	Port        int                 `json:"port"`
+	StartedAt   time.Time           `json:"started_at"`
+	Version     string              `json:"version"`
+	Build       *buildinfo.Identity `json:"build,omitempty"`
 }
 
 // AdapterURL is stable across restarts even when the inference listener moves.
@@ -80,7 +82,11 @@ func (l *Lease) Health(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if q := r.URL.Query().Get("challenge"); len(q) == 64 {
-		w.Header().Set("X-Router-Proof", signed(l.secret, q, l.runtime))
+		proof := l.runtime
+		if r.URL.Query().Get("capabilities") != "1" {
+			proof.Build = nil
+		}
+		w.Header().Set("X-Router-Proof", signed(l.secret, q, proof))
 	}
 	_ = json.NewEncoder(w).Encode(l.runtime)
 }
@@ -116,7 +122,7 @@ func health(ctx context.Context, rt Runtime) (Runtime, error) {
 		return Runtime{}, errors.New("invalid runtime metadata")
 	}
 	q := config.Random()
-	req, _ := http.NewRequestWithContext(ctx, "GET", endpoint(rt)+"/health?challenge="+q, nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", endpoint(rt)+"/health?capabilities=1&challenge="+q, nil)
 	resp, err := client().Do(req)
 	if err != nil {
 		return Runtime{}, err
@@ -260,6 +266,8 @@ func acquire(ctx context.Context, home, version string, port80 bool, addr string
 		return nil, rt, errors.New("activated listener must bind only 127.0.0.1")
 	}
 	rt = Runtime{AdapterPort: machine.Addr().(*net.TCPAddr).Port, PID: os.Getpid(), URL: publicURL(tcp.Port), Host: "127.0.0.1", Port: tcp.Port, StartedAt: time.Now().UTC(), Version: version}
+	identity := buildinfo.Current()
+	rt.Build = &identity
 	data, err := json.MarshalIndent(rt, "", "  ")
 	if err == nil {
 		err = publishRuntime(home, data)

@@ -3,19 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Edit how the harness router assigns work: tier fallback chains, prioritized routing rules and a dry-run preview of the decision.">
-<title>Routing rules</title>
+<meta name="description" content="Edit how the harness router assigns work: work types, gateway-wide decision settings, prioritized routing rules, legacy tier chains and a dry-run preview of the decision.">
+<title>Work types</title>
 <link rel="stylesheet" href="routing.css">
+<script src="work-types.js" defer></script>
+<script src="jobs.js" defer></script>
 <script src="routing.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to routing rules</a>
+<a class="skip" href="#main">Skip to work types</a>
 
 <header class="topbar">
   <p class="wordmark">Harness router</p>
   <nav class="topnav" aria-label="Console pages">
     <a href="/">Overview</a>
-    <a href="/routing.html" aria-current="page">Routing rules</a>
+    <a href="/routing.html" aria-current="page">Work types</a>
   </nav>
   <p class="revision">Revision <span class="measured" id="revision">loading</span></p>
 </header>
@@ -24,15 +26,211 @@
   <noscript><p class="loading">This editor reads and writes the gateway configuration with JavaScript. Enable it and reload.</p></noscript>
 
   <div class="pagehead">
-    <h1>Routing rules</h1>
-    <p class="pagehead-note">The first enabled rule that matches a request picks its route. Built-in routing for privacy, explicit overrides, tool continuations and large context runs first and can override a match. Unmatched requests follow session affinity or the automatic classifier.</p>
+    <h1>Work types</h1>
+    <p class="pagehead-note" id="pagehead-note">A work type names a kind of work and the generation models allowed to do it. The decision model reads them to pick a work type and a generation model for each request. Rules, decision settings and legacy tier chains below still apply.</p>
   </div>
 
+  <fieldset class="scope" id="scope-box" hidden>
+    <legend>Scope</legend>
+    <div class="scope-choices">
+      <label class="scope-choice">
+        <input type="radio" name="scope" value="global" id="scope-global" checked>
+        Global defaults
+      </label>
+      <label class="scope-choice">
+        <input type="radio" name="scope" value="workspace" id="scope-workspace">
+        This workspace <span class="scope-ws-name measured" id="scope-ws-name"></span>
+      </label>
+    </div>
+    <p class="scope-note" id="scope-note" aria-live="polite"></p>
+    <div class="scope-actions">
+      <button type="button" class="btn btn--small btn--danger" id="restore-global" hidden>Restore global rules and tier chains</button>
+    </div>
+  </fieldset>
+
+  <section id="work-types" class="block" aria-labelledby="h-work-types">
+    <h2 id="h-work-types">Work type catalog</h2>
+    <div id="work-types-editor"></div>
+  </section>
+
+  <section id="workspace-jobs" class="block" aria-labelledby="h-workspace-jobs">
+    <h2 id="h-workspace-jobs">Image jobs</h2>
+    <div id="workspace-jobs-list"></div>
+  </section>
+
+  <section class="block meta" id="meta-box" aria-labelledby="h-meta" hidden>
+    <h2 id="h-meta">Decision settings</h2>
+    <p class="block-note">Gateway-wide. They apply to every workspace, whichever scope you pick above.</p>
+    <p class="block-note" id="meta-mode-note"></p>
+    <dl class="meta-grid" id="meta-grid" hidden>
+      <div class="meta-item">
+        <dt>Mode</dt>
+        <dd id="meta-mode">—</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Active decision models</dt>
+        <dd id="meta-models">—</dd>
+      </div>
+      <div class="meta-item" id="meta-setup-item" hidden>
+        <dt>Setup</dt>
+        <dd id="meta-setup">—</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Confidence threshold</dt>
+        <dd class="measured" id="meta-confidence">—</dd>
+      </div>
+      <div class="meta-item">
+        <dt>Decision timeout</dt>
+        <dd class="measured" id="meta-timeout">—</dd>
+      </div>
+      <div class="meta-item" id="meta-margin-item" hidden>
+        <dt>Work type margin</dt>
+        <dd class="measured" id="meta-margin">—</dd>
+      </div>
+    </dl>
+    <p class="hint" id="ds-loading">Loading decision settings…</p>
+    <p class="hint" id="meta-readonly" hidden>Read-only: this gateway predates editing decision settings in the browser. Change them with <span class="measured">harness-router setup</span> or in <span class="measured">~/.harness-router/config.yaml</span>.</p>
+
+    <form class="ds" id="ds-form" novalidate hidden aria-label="Edit decision settings">
+      <fieldset class="ds-body" id="ds-body">
+        <div class="ds-grid">
+          <div class="ds-col">
+            <fieldset class="ds-set">
+              <legend>Decision models, in fallback order</legend>
+              <ol class="ds-list" id="ds-list"></ol>
+              <div class="empty empty--invite" id="ds-empty" hidden>
+                <p id="ds-empty-note"></p>
+                <div class="empty-actions">
+                  <button type="button" class="btn btn--primary" id="ds-quick">Add Tev1 4B</button>
+                </div>
+              </div>
+              <p class="rule-error" id="ds-list-err" hidden></p>
+            </fieldset>
+
+            <fieldset class="ds-set ds-add" id="ds-add">
+              <legend>Add a decision model</legend>
+              <div class="field ds-kind-field">
+                <label for="ds-kind">Kind</label>
+                <select id="ds-kind"></select>
+              </div>
+              <p class="hint" id="ds-tier-note" hidden>Tier-first routing uses decision models as its legacy classifiers, so only saved models can be added.</p>
+
+              <div class="ds-pane" id="ds-pane-saved" hidden>
+                <div class="field ds-kind-field">
+                  <label for="ds-saved">Saved model</label>
+                  <select id="ds-saved" class="in-mono"></select>
+                </div>
+              </div>
+
+              <div class="ds-pane" id="ds-pane-local" hidden>
+                <fieldset class="ds-presets">
+                  <legend>Ollama model</legend>
+                  <div class="scope-choices">
+                    <label class="scope-choice"><input type="radio" name="ds-preset" value="tev1:4b" checked> Tev1 4B</label>
+                    <label class="scope-choice"><input type="radio" name="ds-preset" value="tev1:0.8b"> Tev1 0.8B</label>
+                    <label class="scope-choice"><input type="radio" name="ds-preset" value="custom"> Custom tag</label>
+                  </div>
+                  <p class="hint">Tev1 0.8B suits machines with less memory.</p>
+                </fieldset>
+                <div class="ds-add-grid">
+                  <div class="field" id="ds-local-tag-field" hidden>
+                    <label for="ds-local-tag">Model tag</label>
+                    <input id="ds-local-tag" class="in-mono" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="tev1:4b">
+                  </div>
+                  <div class="field">
+                    <label for="ds-local-url">Ollama address</label>
+                    <input id="ds-local-url" class="in-mono" type="text" inputmode="url" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="http://127.0.0.1:11434" aria-describedby="ds-local-url-hint">
+                    <p class="hint" id="ds-local-url-hint">Optional. A loopback IP; empty finds the local Ollama.</p>
+                  </div>
+                  <div class="field">
+                    <label for="ds-local-id">Name</label>
+                    <input id="ds-local-id" class="in-mono" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="ds-local-id-hint">
+                    <p class="hint" id="ds-local-id-hint">Optional. Defaults to ollama/ and the tag.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="ds-pane" id="ds-pane-subq" hidden>
+                <p class="hint">Runs <span class="measured">subq-snap-1.3</span> on SubQ’s hosted endpoint. Its row takes an optional API key.</p>
+              </div>
+
+              <div class="ds-pane" id="ds-pane-systemone" hidden>
+                <div class="ds-add-grid">
+                  <div class="field">
+                    <label for="ds-so-id">Name</label>
+                    <input id="ds-so-id" class="in-mono" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="my-decisions" aria-describedby="ds-so-id-hint">
+                    <p class="hint" id="ds-so-id-hint">Optional. Defaults to systemone/ and the model ID.</p>
+                  </div>
+                  <div class="field">
+                    <label for="ds-so-model">Model ID</label>
+                    <input id="ds-so-model" class="in-mono" type="text" autocomplete="off" spellcheck="false" autocapitalize="off">
+                  </div>
+                  <div class="field">
+                    <label for="ds-so-url">Base URL (HTTPS, or HTTP on loopback)</label>
+                    <input id="ds-so-url" class="in-mono" type="text" inputmode="url" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="https://decisions.example/v1">
+                  </div>
+                </div>
+                <p class="hint">Its row takes an optional API key.</p>
+              </div>
+
+              <p class="hint" id="ds-add-note" hidden></p>
+              <p class="rule-error" id="ds-add-err" role="alert" hidden></p>
+              <button type="button" class="btn btn--small" id="ds-add-btn">Add to list</button>
+            </fieldset>
+          </div>
+
+          <div class="ds-limits">
+            <div class="field">
+              <label for="ds-confidence">Confidence threshold</label>
+              <input id="ds-confidence" class="in-mono" type="number" min="0" max="1" step="any" inputmode="decimal" autocomplete="off" aria-describedby="ds-confidence-hint ds-confidence-err">
+              <p class="hint" id="ds-confidence-hint">From 0 to 1. Verdicts below it are not acted on.</p>
+              <p class="rule-error" id="ds-confidence-err" hidden></p>
+            </div>
+            <div class="field">
+              <label for="ds-timeout">Decision timeout, ms</label>
+              <input id="ds-timeout" class="in-mono" type="number" min="1" max="120000" step="1" inputmode="numeric" autocomplete="off" aria-describedby="ds-timeout-hint ds-timeout-err">
+              <p class="hint" id="ds-timeout-hint">Whole milliseconds, 1 to 120000.</p>
+              <p class="rule-error" id="ds-timeout-err" hidden></p>
+            </div>
+            <div class="field" id="ds-margin-field" hidden>
+              <label for="ds-margin">Work type margin</label>
+              <input id="ds-margin" class="in-mono" type="number" min="0" max="1" step="any" inputmode="decimal" autocomplete="off" aria-describedby="ds-margin-hint ds-margin-err">
+              <p class="hint" id="ds-margin-hint">From 0 to 1. When the two best work types score closer than this, the decision is treated as unsure.</p>
+              <p class="rule-error" id="ds-margin-err" hidden></p>
+            </div>
+            <p class="hint">API keys stay in this tab’s memory until you apply or discard, and are never shown again.</p>
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="ds-bar">
+        <p class="save-state" id="ds-state" role="status" aria-live="polite"></p>
+        <div class="savebar-actions">
+          <button type="button" class="btn" id="ds-discard" disabled>Discard settings changes</button>
+          <button type="button" class="btn btn--primary" id="ds-apply">Verify &amp; apply</button>
+        </div>
+      </div>
+      <p class="hint ds-bar-note">The gateway checks every model first and keeps the active settings if any check fails. Rules and work types save separately.</p>
+      <p class="visually-hidden" id="ds-live" aria-live="polite"></p>
+    </form>
+
+    <p class="notice notice--ok ds-msg" id="ds-notice" role="status" tabindex="-1" hidden></p>
+    <div class="notice notice--bad ds-msg" id="ds-error" role="alert" tabindex="-1" hidden>
+      <p id="ds-error-msg"></p>
+      <div class="notice-actions">
+        <button type="button" class="btn btn--small" id="ds-rebase" hidden>Rebase draft on latest</button>
+        <button type="button" class="btn btn--small" id="ds-reload" hidden>Discard draft and load latest</button>
+        <button type="button" class="btn btn--small" id="ds-retry" hidden>Retry loading</button>
+        <button type="button" class="btn btn--small" id="ds-error-dismiss">Dismiss</button>
+      </div>
+    </div>
+  </section>
+
   <div class="savebar" id="savebar" hidden>
-    <p class="save-state" id="save-state" role="status" aria-live="polite">No unsaved changes</p>
+    <p class="save-state" id="save-state" role="status" aria-live="polite">No unsaved rule changes</p>
     <div class="savebar-actions">
-      <button type="button" class="btn" id="discard" disabled>Discard changes</button>
-      <button type="button" class="btn btn--primary" id="save" disabled>Save changes</button>
+      <button type="button" class="btn" id="discard" disabled>Discard rule changes</button>
+      <button type="button" class="btn btn--primary" id="save" disabled>Save rules</button>
     </div>
   </div>
 
@@ -57,54 +255,91 @@
           <h2 id="h-rules">Rules</h2>
           <button type="button" class="btn btn--small" id="add-rule">Add a rule</button>
         </div>
+        <p class="block-note" id="rules-mode-note"></p>
         <p class="block-note">Checked top to bottom. Every filled condition must match, and any one phrase is enough. A rule needs at least one condition, and each rule name must be unique.</p>
         <ol class="rules" id="rules"></ol>
         <div class="empty empty--invite" id="rules-empty" hidden>
-          <p>No rules yet. Built-in routing for privacy, explicit overrides, tool continuations and large context still runs. Session affinity and the automatic classifier still handle everything else. Add a rule to pin work you recognize to a tier or model of your choice, such as sending code review to your strongest tier.</p>
+          <p id="rules-empty-note">No rules yet. Add a rule to pick out work you recognize; what a match does depends on the gateway's routing mode, shown under Decision settings above.</p>
           <div class="empty-actions">
             <button type="button" class="btn btn--primary" id="empty-add">Add a rule</button>
             <button type="button" class="btn" id="empty-example">Insert an editable example</button>
           </div>
-          <p class="hint">The example joins the draft only. Nothing is saved until you choose Save changes.</p>
+          <p class="hint">The example joins the draft only. Nothing is saved until you choose Save rules.</p>
         </div>
       </section>
 
-      <section class="block" aria-labelledby="h-tiers">
-        <div class="block-head">
-          <h2 id="h-tiers">Tier chains</h2>
-          <p class="block-note">The gateway tries compatible models in this order. Tiers themselves come from the gateway configuration file.</p>
+      <details class="legacy" id="legacy">
+        <summary class="legacy-summary">
+          <span class="legacy-title">Advanced: legacy routing</span>
+          <span class="legacy-sub">Tier chains and a dry-run preview of the rules</span>
+        </summary>
+
+        <div class="legacy-body">
+          <section class="block" aria-labelledby="h-tiers">
+            <div class="block-head">
+              <h2 id="h-tiers">Tier chains</h2>
+              <p class="block-note" id="tiers-note">A tier is an ordered fallback chain of models. Tiers themselves come from the gateway configuration file.</p>
+            </div>
+            <div id="tiers"></div>
+            <p class="empty" id="tiers-empty" hidden>No tiers are configured yet. Define tiers in the gateway configuration and their chains become editable here.</p>
+          </section>
+
+          <section class="block" id="wt-import" aria-labelledby="h-wt-import">
+            <h2 id="h-wt-import">Create from legacy tier</h2>
+            <p class="block-note">Starts a new work type draft, turned off, from a saved tier chain. Only local, available models with the chosen capability are copied, in chain order. Tiers and rules are not changed, and nothing is saved until you choose Save work types.</p>
+            <p class="hint" id="wti-wait">Available once work types load.</p>
+            <div class="rule-grid" id="wti-fields" hidden>
+              <div class="field">
+                <label for="wti-tier">Saved tier</label>
+                <select id="wti-tier" aria-describedby="wti-chain"></select>
+                <p class="hint" id="wti-chain">Unsaved tier chain edits above are not used.</p>
+              </div>
+              <div class="field">
+                <label for="wti-cap">Capability</label>
+                <select id="wti-cap">
+                  <option value="text.generate">Text generation</option>
+                  <option value="image.generate">Image generation</option>
+                </select>
+              </div>
+            </div>
+            <button type="button" class="btn btn--small" id="wti-create" disabled>Create work type draft</button>
+            <p class="hint" id="wti-status" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="block preview" aria-labelledby="h-preview">
+            <h2 id="h-preview">Preview a request</h2>
+            <p class="block-note" id="preview-note">Runs the decision against this draft exactly as shown, unsaved edits included. Routing only: no model is invoked and the prompt stays on this machine.</p>
+            <form id="preview-form" novalidate>
+              <div class="field">
+                <label for="pv-prompt">Sample prompt</label>
+                <textarea id="pv-prompt" rows="4" autocomplete="off" spellcheck="false"></textarea>
+                <p class="hint">Matched against rule phrases the way the latest user message would be.</p>
+              </div>
+              <div class="field">
+                <label for="pv-harness">Harness</label>
+                <input id="pv-harness" type="text" autocomplete="off" spellcheck="false">
+                <p class="hint">Optional. Exact harness ID.</p>
+              </div>
+              <p class="hint">The preview always runs as a request from this workspace; workspace conditions are checked against it on the gateway.</p>
+              <button type="submit" class="btn btn--primary" id="pv-run">Preview route</button>
+            </form>
+            <div class="pv-result" id="pv-result" aria-live="polite"></div>
+          </section>
         </div>
-        <div id="tiers"></div>
-        <p class="empty" id="tiers-empty" hidden>No tiers are configured yet. Define tiers in the gateway configuration and their chains become editable here.</p>
-      </section>
+      </details>
 
     </div>
-
-    <aside class="preview" aria-labelledby="h-preview">
-      <h2 id="h-preview">Preview a request</h2>
-      <p class="block-note">Runs the decision against this draft exactly as shown, unsaved edits included. Routing only: no model is invoked and the prompt stays on this machine.</p>
-      <form id="preview-form" novalidate>
-        <div class="field">
-          <label for="pv-prompt">Sample prompt</label>
-          <textarea id="pv-prompt" rows="4" autocomplete="off" spellcheck="false"></textarea>
-          <p class="hint">Matched against rule phrases the way the latest user message would be.</p>
-        </div>
-        <div class="field">
-          <label for="pv-harness">Harness</label>
-          <input id="pv-harness" type="text" autocomplete="off" spellcheck="false">
-          <p class="hint">Optional. Exact harness ID.</p>
-        </div>
-        <div class="field">
-          <label for="pv-cwd">Working directory</label>
-          <input id="pv-cwd" type="text" autocomplete="off" spellcheck="false">
-          <p class="hint">Optional. Absolute path, checked against workspace conditions.</p>
-        </div>
-        <button type="submit" class="btn btn--primary" id="pv-run">Preview route</button>
-      </form>
-      <div class="pv-result" id="pv-result" aria-live="polite"></div>
-    </aside>
   </div>
 </main>
+
+<dialog class="confirm" id="confirm" aria-labelledby="confirm-h" aria-describedby="confirm-p">
+  <h2 id="confirm-h">Confirm</h2>
+  <p id="confirm-p"></p>
+  <div class="confirm-actions">
+    <button type="button" class="btn" id="confirm-cancel" autofocus>Cancel</button>
+    <button type="button" class="btn btn--danger" id="confirm-accept">Confirm</button>
+  </div>
+</dialog>
 
 <div class="auth" id="auth" hidden role="alertdialog" aria-modal="true" aria-labelledby="auth-h" aria-describedby="auth-p">
   <div class="auth-panel">

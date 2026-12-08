@@ -8,11 +8,13 @@ import (
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ingress"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
+	"gopkg.in/yaml.v3"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -33,14 +35,20 @@ func backend(url, proto string) config.Model {
 func system(t *testing.T, models map[string]config.Model, ids ...string) (*ingress.Server, *httptest.Server) {
 	t.Helper()
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	c.Models = models
-	c.Decision = nil
+	c.Decision = []string{ids[0]}
 	for k := range c.Tiers {
 		c.Tiers[k] = ids
 	}
-	s := new(config.Store)
-	s.Store(c)
+	c.Tiers["private"] = nil
+	for _, id := range ids {
+		if models[id].Local {
+			c.Tiers["private"] = append(c.Tiers["private"], id)
+		}
+	}
 	home := t.TempDir()
+	s := fixtureConfig(t, home, c)
 	store, e := telemetry.Open(home, false)
 	if e != nil {
 		t.Fatal(e)
@@ -201,8 +209,12 @@ func TestAuthWorkspacePrivacyAndOverrides(t *testing.T) {
 	var ws ingress.Workspace
 	json.Unmarshal(b, &ws)
 	canonical, _ := filepath.EvalSymlinks(root)
-	if ws.Repo != canonical {
-		t.Fatal(ws)
+	if ws.Repo != "" {
+		t.Fatalf("child directory disclosed its parent repository: %+v", ws)
+	}
+	localRepo, err := api.Register(root)
+	if err != nil || localRepo.Repo != canonical {
+		t.Fatalf("repository at cwd: %+v, %v", localRepo, err)
 	}
 	c.PrivatePaths = []string{canonical}
 	for _, q := range []string{"@local summarize", "@cloud password=examplesecret"} {
@@ -269,3 +281,111 @@ func TestConfigurationReloadIsAtomic(t *testing.T) {
 }
 
 var _ = context.Background
+
+func TestUITicketRequiresAuthenticatedExistingWorkspace(t *testing.T) {
+	_, front := system(t, map[string]config.Model{"fixture": backend("http://127.0.0.1:1", "chat")}, "fixture")
+	const ticketPath = "/_router/ui/ticket"
+	work := t.TempDir()
+	for _, q := range []any{nil, obj{}, obj{"cwd": ""}, obj{"cwd": "."}, obj{"cwd": filepath.Join(work, "absent")}, obj{"cwd": work, "scope": "all"}} {
+		if code, _, _ := call(t, front, ticketPath, q); code != http.StatusBadRequest {
+			t.Fatalf("ticket request without a valid scope returned %d", code)
+		}
+	}
+	body, err := json.Marshal(obj{"cwd": work})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := front.Client().Post(front.URL+ticketPath, "application/json", bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated ticket status %d", res.StatusCode)
+	}
+	code, _, response := call(t, front, ticketPath, obj{"cwd": work})
+	var issued struct {
+		Scoped bool
+		Ticket string
+	}
+	if err := json.Unmarshal(response, &issued); err != nil || code != 200 || !issued.Scoped || len(issued.Ticket) != 64 {
+		t.Fatalf("scoped ticket returned %d, %v", code, err)
+	}
+}
+
+// Fixtures supply a simulated successful setup. The native-turn integration
+// test separately exercises the real decision-model request and verdict.
+func fixtureConfig(t testing.TB, home string, c *config.Config) *config.Store {
+	t.Helper()
+	raw, err := yaml.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "config.yaml"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	fixtureAttest(t, home)
+	s := new(config.Store)
+	if err = s.Reload(home); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func fixtureAttest(t testing.TB, home string) {
+	t.Helper()
+	if err := config.CompleteSetup(home, "", config.Model{}, func(c *config.Config) error { return c.Validate() }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTextGatewayModelListIncludesOnlyReachableTextIDs(t *testing.T) {
+	models := map[string]config.Model{
+		"text":             backend("http://127.0.0.1:11434", "ollama"),
+		"voter":            {URL: "http://127.0.0.1:11434", Protocol: "systemone", Model: "tev1:4b", Local: true},
+		config.MingModelID: config.MingModel(),
+	}
+	api, front := system(t, models, "text")
+	snap, err := api.Config.WorkTypesFor(api.Home, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := config.WorkType{ID: "translate", Name: "Translate", Description: "Translate a sentence.", Enabled: true, Capability: config.TextGeneration, Candidates: []config.WorkCandidate{{Model: "text"}}}
+	picture := config.WorkType{ID: "poster", Name: "Poster", Description: "Create a poster.", Enabled: true, Capability: config.ImageGeneration, Candidates: []config.WorkCandidate{{Model: config.MingModelID}}}
+	disabled := text
+	disabled.ID, disabled.Name, disabled.Enabled = "draft", "Draft", false
+	if _, err = api.Config.SaveWorkTypesFor(api.Home, "", snap.Revision, []config.WorkType{text, picture, disabled}); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequest(http.MethodGet, front.URL+"/v1/models", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer test-bearer")
+	res, err := front.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body struct {
+		Object string
+		Data   []struct {
+			ID, Object string
+			OwnedBy    string `json:"owned_by"`
+		}
+	}
+	if err := json.NewDecoder(res.Body).Decode(&body); err != nil || res.StatusCode != 200 || body.Object != "list" {
+		t.Fatal("unexpected catalog", res.StatusCode, err)
+	}
+	var ids []string
+	for _, m := range body.Data {
+		if m.Object != "model" || m.OwnedBy != "harness-router" {
+			t.Fatal("changed compatibility metadata")
+		}
+		ids = append(ids, m.ID)
+	}
+	want := []string{"auto", "coding", "default", "large_context", "private", "reasoning", "text", "translate", "trivial"}
+	if !slices.Equal(ids, want) {
+		t.Fatalf("listed %q; want %q", ids, want)
+	}
+}

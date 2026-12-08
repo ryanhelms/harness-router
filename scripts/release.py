@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
+from functools import lru_cache
 import json
 import os
 from pathlib import Path
@@ -16,8 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TARGETS = [(system, arch) for system in ("darwin", "linux", "windows") for arch in ("arm64", "amd64")]
 CHECKSUMS = ROOT / "vendor" / "checksums.json"
 ASSETS = ("AGENTS.md", "CLAUDE.md", "README.md", "package.json", ".claude-plugin",
-          ".codex-plugin", "adapters", "assets", "references", "skills")
-SCRIPTS = ("ensure-binary.sh", "ensure-binary.ps1", "probe.sh", "connectivity.sh", "calibrate.sh")
+          ".codex-plugin", ".mcp.json", "hooks", "adapters", "assets", "references", "skills")
+SCRIPTS = ("ensure-binary.sh", "ensure-binary.ps1", "probe.sh", "connectivity.sh", "calibrate.sh",
+           "install-ming.py", "ming-worker.py", "ming-sandbox.py", "ming-requirements.txt",
+           "install-flux3.py", "flux3-manifest.json", "flux3-worker.py", "flux3-requirements.txt")
 
 
 def digest(path):
@@ -39,6 +42,21 @@ def install(src, dest):
         temp.unlink(missing_ok=True)
 
 
+@lru_cache(maxsize=1)
+def source_stamp():
+    """Identify the actual build inputs, including worktree edits and embedded assets."""
+    summation = hashlib.sha256()
+    for base in ("adapters", "assets", "cmd", "internal", "references", "scripts", "skills"):
+        for entry in sorted((ROOT / base).rglob("*")):
+            if not entry.is_file() or "__pycache__" in entry.parts or entry.suffix == ".pyc":
+                continue
+            relative = entry.relative_to(ROOT).as_posix().encode()
+            summation.update(relative + b"\0" + bytes.fromhex(digest(entry)))
+    for name in ("bundle.go", "go.mod", "go.sum", "package.json"):
+        summation.update(name.encode() + b"\0" + bytes.fromhex(digest(ROOT / name)))
+    return summation.hexdigest()
+
+
 def build_one(target, staging):
     system, arch = target
     name = f"{system}-{arch}"
@@ -47,7 +65,7 @@ def build_one(target, staging):
     output.parent.mkdir()
     env = dict(os.environ, GOWORK="off", CGO_ENABLED="0", GOOS=system, GOARCH=arch)
     subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
-                    "-ldflags=-s -w", "-o", str(output), "./cmd/harness-router"],
+                    f"-ldflags=-s -w -X github.com/ryanhelms/marketplace/plugins/harness-router/internal/buildinfo.Source={source_stamp()}", "-o", str(output), "./cmd/harness-router"],
                    cwd=ROOT, env=env, check=True)
     info = subprocess.check_output(["go", "version", "-m", str(output)], text=True).splitlines()
     flags = {line.strip().removeprefix("build\t") for line in info if line.strip().startswith("build\t")}
@@ -55,6 +73,14 @@ def build_one(target, staging):
     if not expected.issubset(flags):
         raise RuntimeError(f"{name}: unexpected build metadata; missing {expected - flags}")
     return name, output, digest(output)
+
+
+def mcp_manifest(hashes):
+    launcher = (ROOT / "scripts" / "mcp-launch.cjs").read_text(encoding="utf-8")
+    pins = json.dumps(hashes, sort_keys=True, separators=(",", ":"))
+    server = {"type": "stdio", "command": "node", "args": ["-e", launcher, pins],
+              "env_vars": ["HARNESS_ROUTER_HOME"]}
+    return json.dumps({"mcpServers": {"harness-router": server}}, indent=2) + "\n"
 
 
 def build():
@@ -70,6 +96,9 @@ def build():
             print(f"{target}  {checksum}")
         manifest = staging / "checksums.json"
         manifest.write_text(json.dumps(hashes, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        registration = staging / ".mcp.json"
+        registration.write_text(mcp_manifest(hashes), encoding="utf-8")
+        install(registration, ROOT / ".mcp.json")
         install(manifest, CHECKSUMS)
         install(manifest, ROOT / "dist" / "release" / manifest.name)
 
@@ -82,6 +111,8 @@ def package(mode, base_url):
         if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
             raise SystemExit("Supply --base-url with the HTTPS directory containing the six pinned release binaries.")
     hashes = json.loads(CHECKSUMS.read_text(encoding="utf-8"))
+    if (ROOT / ".mcp.json").read_text(encoding="utf-8") != mcp_manifest(hashes):
+        raise SystemExit("MCP launcher or pins changed; run make release before packaging.")
     with tempfile.TemporaryDirectory(prefix="harness-router-package-") as tmp:
         stage = Path(tmp) / "harness-router"
         stage.mkdir()

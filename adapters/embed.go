@@ -3,5 +3,5 @@ package bundled
 
 import "embed"
 
-//go:embed *.yaml pi-provider.mjs
+//go:embed *.yaml *.mjs native-hook.cjs
 var Files embed.FS

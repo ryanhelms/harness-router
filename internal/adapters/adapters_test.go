@@ -14,12 +14,24 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
+	"gopkg.in/yaml.v3"
+
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/service"
 )
 
 func rig(t *testing.T) (string, Starter) {
 	t.Helper()
 	h := t.TempDir()
+	cfg := config.Defaults()
+	cfg.RoutingMode = "tier_first"
+	raw, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h, "config.yaml"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("HARNESS_ROUTER_TOKEN", "adapter-test-token")
 	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.URL.Path != "/_router/context" || r.Header.Get("Authorization") != "Bearer adapter-test-token" {

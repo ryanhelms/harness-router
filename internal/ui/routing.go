@@ -7,7 +7,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"path/filepath"
+	"net/url"
 	"strings"
 
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
@@ -62,6 +62,8 @@ func routingResult(w http.ResponseWriter, result any, err error) {
 	switch {
 	case err == nil:
 		writeJSON(w, result)
+	case errors.Is(err, config.ErrSetupRequired):
+		apiError(w, http.StatusPreconditionFailed, "Verify a decision model before changing routing settings")
 	case errors.Is(err, config.ErrRoutingConflict):
 		apiError(w, 409, err.Error())
 	case errors.Is(err, config.ErrInvalidRouting):
@@ -72,14 +74,33 @@ func routingResult(w http.ResponseWriter, result any, err error) {
 	}
 }
 
+func allowedSelectors(w http.ResponseWriter, cwd string, rules []config.Rule) bool {
+	for _, r := range rules {
+		if r.Workspace != "" && r.Workspace != "." && r.Workspace != "$cwd" && r.Workspace != cwd {
+			apiError(w, 403, "Workspace selectors must use this dashboard's directory")
+			return false
+		}
+	}
+	return true
+}
+
+func validRevision(w http.ResponseWriter, value string) bool {
+	if revision, err := hex.DecodeString(value); err != nil || len(revision) != 32 {
+		apiError(w, 400, "A config revision from the editor is required")
+		return false
+	}
+	return true
+}
+
 func (s *Server) serveRouting(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.auth.session(r); !ok {
+	session, ok := s.auth.session(r)
+	if !ok {
 		apiError(w, 401, "Open the dashboard with harness-router ui")
 		return
 	}
 	preview := r.URL.Path == "/api/routing/preview"
-	if (preview && r.Method != http.MethodPost) || (!preview && r.Method != http.MethodGet && r.Method != http.MethodPut) {
-		allow := "GET, PUT"
+	if (preview && r.Method != http.MethodPost) || (!preview && r.Method != http.MethodGet && r.Method != http.MethodPut && r.Method != http.MethodDelete) {
+		allow := "GET, PUT, DELETE"
 		if preview {
 			allow = "POST"
 		}
@@ -95,24 +116,66 @@ func (s *Server) serveRouting(w http.ResponseWriter, r *http.Request) {
 		apiError(w, 503, "Routing configuration unavailable")
 		return
 	}
+	if r.Method != http.MethodGet && !s.routing.Load().SetupVerified() {
+		apiError(w, http.StatusPreconditionFailed, "Run harness-router setup before editing or previewing rules")
+		return
+	}
+	scope := "global"
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || (len(query) != 0 && (len(query) != 1 || len(query["scope"]) != 1)) {
+		apiError(w, 400, "Use a single routing scope")
+		return
+	}
+	if len(query) != 0 {
+		scope = query.Get("scope")
+	}
+	key := ""
+	switch scope {
+	case "global":
+	case "workspace":
+		key = session.Workspace
+	default:
+		apiError(w, 400, "Choose global or workspace routing")
+		return
+	}
+
+	respond := func(snapshot config.RoutingSnapshot, err error) {
+		routingResult(w, struct {
+			config.RoutingSnapshot
+			Activation config.Activation `json:"activation"`
+			Scope      string            `json:"scope"`
+			Workspace  string            `json:"workspace"`
+		}{snapshot, activeFor(s.routing, snapshot.Revision), scope, session.Workspace}, err)
+	}
 	switch r.Method {
 	case http.MethodGet:
-		snapshot, err := s.routing.Routing(s.home)
-		routingResult(w, snapshot, err)
+		respond(s.routing.RoutingFor(s.home, key, session.Workspace))
+	case http.MethodDelete:
+		if key == "" {
+			apiError(w, 400, "Only a workspace override can be reset")
+			return
+		}
+		var req struct {
+			Revision string `json:"revision"`
+			ID       string `json:"id,omitempty"`
+		}
+		if !readRoutingJSON(w, r, &req) || !validRevision(w, req.Revision) {
+			return
+		}
+		if req.ID != "" {
+			respond(s.routing.ResetRoutingRule(s.home, scope, session.Workspace, req.Revision, req.ID))
+			return
+		}
+		respond(s.routing.ResetRoutingFor(s.home, key, req.Revision, session.Workspace))
 	case http.MethodPut:
 		var req struct {
 			Revision string `json:"revision"`
 			config.RoutingSettings
 		}
-		if !readRoutingJSON(w, r, &req) {
+		if !readRoutingJSON(w, r, &req) || !validRevision(w, req.Revision) || !allowedSelectors(w, session.Workspace, req.Rules) {
 			return
 		}
-		if revision, err := hex.DecodeString(req.Revision); err != nil || len(revision) != 32 {
-			apiError(w, 400, "A config revision from the editor is required")
-			return
-		}
-		snapshot, err := s.routing.SaveRouting(s.home, req.Revision, req.RoutingSettings)
-		routingResult(w, snapshot, err)
+		respond(s.routing.SaveRoutingFor(s.home, key, req.Revision, req.RoutingSettings, session.Workspace))
 	case http.MethodPost:
 		var req struct {
 			config.RoutingSettings
@@ -123,37 +186,47 @@ func (s *Server) serveRouting(w http.ResponseWriter, r *http.Request) {
 		if !readRoutingJSON(w, r, &req) {
 			return
 		}
-		if strings.TrimSpace(req.Prompt) == "" {
-			apiError(w, 400, "Enter a prompt to preview")
+		if req.Cwd != "" && req.Cwd != session.Workspace {
+			apiError(w, 403, "Preview is limited to this dashboard's directory")
 			return
 		}
-		if req.Cwd != "" {
-			if len(req.Cwd) > 4096 || strings.IndexByte(req.Cwd, 0) >= 0 || !filepath.IsAbs(req.Cwd) {
-				apiError(w, 400, "Workspace path must be absolute and at most 4096 bytes")
-				return
-			}
-			req.Cwd = config.CanonicalRuleWorkspace(req.Cwd)
-		}
-		candidate, err := s.routing.PreviewRouting(s.home, req.RoutingSettings)
-		if err != nil {
-			routingResult(w, nil, err)
+		if strings.TrimSpace(req.Prompt) == "" {
+			apiError(w, 400, "Enter a prompt to preview")
 			return
 		}
 		if len(req.Harness) > 96 {
 			apiError(w, 400, "Harness ID must be at most 96 bytes")
 			return
 		}
+		if !allowedSelectors(w, session.Workspace, req.Rules) {
+			return
+		}
+		candidate, err := s.routing.PreviewRoutingFor(s.home, key, req.RoutingSettings, session.Workspace)
+		if err != nil {
+			routingResult(w, nil, err)
+			return
+		}
 		if req.Harness == "" {
 			req.Harness = "unknown"
 		}
-		// Parse a synthetic human turn through the same representation used by
-		// ingress, including its private-content and inline-route detection.
 		raw, _ := json.Marshal(ir.Object{"model": "auto", "messages": []ir.Object{{"role": "user", "content": req.Prompt}}})
-		turn, err := ir.Parse("chat", raw, req.Harness, req.Cwd, "")
+		turn, err := ir.Parse("chat", raw, req.Harness, session.Workspace, "")
 		if err != nil {
 			apiError(w, 400, "Invalid preview input")
 			return
 		}
-		writeJSON(w, router.PreviewRules(candidate, turn))
+		d := router.PreviewRules(candidate, turn)
+		for _, r := range candidate.Rules {
+			if r.Name == d.MatchedRule && r.Workspace != "" && config.CanonicalRuleWorkspace(r.Workspace) != session.Workspace {
+				d.MatchedRule = ""
+				break
+			}
+		}
+		writeJSON(w, d)
 	}
+}
+
+func activeFor(s *config.Store, saved string) config.Activation {
+	active := s.Load()
+	return config.ActivationFor(saved, active.Revision(), active.SetupVerified())
 }

@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="986" viewBox="0 0 1120 986" role="img" aria-labelledby="title desc">
+<title id="title">Provider-first routing in Harness Router</title>
+<desc id="desc">After setup verifies the selected System One endpoints, a prompt hook resolves global work types and the exact workspace’s overrides. An unapproved ordinary request continues with its native provider. An unapproved private request is blocked. An approved text work type runs on its selected local model. An approved image job returns a receipt and writes a PNG in the current workspace.</desc>
+<defs><marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M1 1 L8 4.5 L1 8" fill="none" stroke="#a6c1c9" stroke-width="1.7" stroke-linejoin="round"/></marker></defs>
+<style>text{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;fill:#e9f1f5}.heading{font-weight:650}.body{fill:#cad6dc}.wire{fill:none;stroke:#a6c1c9;stroke-width:2.2;stroke-linejoin:round;marker-end:url(#arrow)}.label{fill:#b8cbd2;font-size:16px;font-weight:550}</style>
+<rect width="1120" height="986" fill="#101a21"/>
+<text x="40" y="59" class="heading" font-size="35">How Harness Router chooses where a turn runs</text>
+<rect x="40" y="86" width="1040" height="82" rx="12" fill="#1d2c36" stroke="#455763" stroke-width="1.5"/>
+<text x="60" y="119" class="heading" font-size="23" style="fill:#e9f1f5">Setup is required</text>
+<text x="60" y="147" class="body" font-size="17">Choose local Tev1, remote SubQ Snap, or a compatible System One model. Setup probes each selected endpoint.</text>
+<path class="wire" d="M340 168V206"/>
+<rect x="40" y="211" width="600" height="95" rx="12" fill="#1d2c36" stroke="#455763" stroke-width="1.5"/>
+<text x="60" y="244" class="heading" font-size="23" style="fill:#e9f1f5">The native harness receives a prompt</text>
+<text x="60" y="272" class="body" font-size="17">The prompt hook selects the exact workspace’s settings and</text>
+<text x="60" y="295" class="body" font-size="17">checks for private input. Private turns consult local models only.</text>
+<path class="wire" d="M340 306V346"/>
+<rect x="40" y="351" width="600" height="108" rx="12" fill="#1d2c36" stroke="#455763" stroke-width="1.5"/>
+<text x="60" y="384" class="heading" font-size="23" style="fill:#e9f1f5">Which work types can handle this turn?</text>
+<text x="60" y="412" class="body" font-size="17">An explicit rule can narrow the list. Keep enabled work types</text>
+<text x="60" y="435" class="body" font-size="17">with compatible local candidates for the requested output.</text>
+<path class="wire" d="M340 459V504"/>
+<text x="355" y="488" class="label" font-size="16">Eligible match</text>
+<rect x="40" y="510" width="600" height="118" rx="12" fill="#1d2c36" stroke="#455763" stroke-width="1.5"/>
+<text x="60" y="543" class="heading" font-size="23" style="fill:#e9f1f5">Which work type and model fit the prompt?</text>
+<text x="60" y="571" class="body" font-size="17">System One scores work types and model preferences in one call.</text>
+<text x="60" y="594" class="body" font-size="17">Choose the highest qualifying score. Ties follow configured order.</text>
+<path class="wire" d="M640 403H684V462H737"/>
+<text x="652" y="389" class="label" font-size="16">No match</text>
+<path class="wire" d="M640 566H684V477H737"/>
+<text x="697" y="551" class="label" font-size="16">No approval</text>
+<rect x="743" y="423" width="337" height="92" rx="12" fill="#1d2c36" stroke="#455763" stroke-width="1.5"/>
+<text x="763" y="456" class="heading" font-size="23" style="fill:#e9f1f5">Does the turn need privacy?</text>
+<text x="763" y="484" class="body" font-size="17">An ordinary turn can continue.</text>
+<text x="763" y="507" class="body" font-size="17">A private turn must stay local.</text>
+<path class="wire" d="M340 628V679"/>
+<text x="354" y="657" class="label" font-size="16">Confident approval</text>
+<path class="wire" d="M832 515V681"/>
+<text x="752" y="650" class="label" font-size="16">Ordinary</text>
+<path class="wire" d="M1036 515V681"/>
+<text x="977" y="650" class="label" font-size="16">Private</text>
+<rect x="40" y="686" width="565" height="113" rx="12" fill="#163a37" stroke="#437d74" stroke-width="1.5"/>
+<text x="60" y="719" class="heading" font-size="23" style="fill:#a0e8d6">Run the selected local model</text>
+<text x="60" y="747" class="body" font-size="17">Text returns a standalone answer. Image generation returns</text>
+<text x="60" y="770" class="body" font-size="17">a job receipt and writes its PNG in the submitting workspace.</text>
+<rect x="638" y="686" width="266" height="113" rx="12" fill="#203447" stroke="#4d6e91" stroke-width="1.5"/>
+<text x="658" y="719" class="heading" font-size="23" style="fill:#b2d7ff">Use the native provider</text>
+<text x="658" y="747" class="body" font-size="17">The harness uses its selected</text>
+<text x="658" y="770" class="body" font-size="17">model and existing login.</text>
+<rect x="933" y="686" width="147" height="113" rx="12" fill="#352b26" stroke="#846146" stroke-width="1.5"/>
+<text x="953" y="719" class="heading" font-size="23" style="fill:#f6c492">Block</text>
+<text x="953" y="747" class="body" font-size="17">Keep the</text>
+<text x="953" y="770" class="body" font-size="17">prompt local.</text>
+<line x1="40" y1="837" x2="1080" y2="837" stroke="#455763"/>
+<text x="40" y="879" class="heading" font-size="23">What the dashboard can see</text>
+<text x="40" y="911" class="body" font-size="18">See the work type, chosen model and decision timing. Image jobs show progress and their finished PNG.</text>
+<text x="40" y="949" class="body" font-size="17">The optional tier_first mode uses the authenticated gateway and its configured backend chains.</text>
+</svg>

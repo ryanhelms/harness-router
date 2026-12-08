@@ -27,7 +27,7 @@ func TestMedianFastPathBudget(t *testing.T) {
 		}
 		d := e.Route(context.Background(), c, r)
 		times[i] = time.Since(start)
-		if d.Stage != "A" || len(d.Chain) != 1 {
+		if d.Stage != "A" || d.Destination != Provider || len(d.Chain) != 0 {
 			t.Fatal(d)
 		}
 	}

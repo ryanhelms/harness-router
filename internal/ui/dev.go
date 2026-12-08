@@ -10,7 +10,7 @@ import (
 
 var developmentFiles = []string{
 	"index.html", "style.css", "app.js",
-	"routing.html", "routing.css", "routing.js",
+	"routing.html", "routing.css", "routing.js", "work-types.js", "jobs.js", "operations.js", "job.html",
 	"../dev-reload.js",
 }
 

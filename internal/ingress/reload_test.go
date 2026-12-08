@@ -56,9 +56,17 @@ func TestReloadMaintainsLiveStreams(t *testing.T) {
 	if e = os.WriteFile(filepath.Join(api.Home, "config.yaml"), yamlConfig, 0600); e != nil {
 		t.Fatal(e)
 	}
+	fixtureAttest(t, api.Home)
 	code, _, b := call(t, front, "/_router/reload", obj{})
 	if code != 200 {
 		t.Fatal(code, string(b))
+	}
+	var ack struct {
+		Revision string `json:"active_revision"`
+		Verified bool   `json:"setup_verified"`
+	}
+	if err := json.Unmarshal(b, &ack); err != nil || ack.Revision != api.Config.Load().Revision() || !ack.Verified {
+		t.Fatal("missing serving-revision acknowledgement", string(b), err)
 	}
 	code, _, b = call(t, front, "/v1/chat/completions", chat("new"))
 	if code != 200 || !strings.Contains(string(b), "new snapshot") {

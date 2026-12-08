@@ -1,0 +1,66 @@
+{
+  "files": {
+    "LICENSE.md": {
+      "bytes": 19593,
+      "sha256": "100a3a5af8f1a2943dca0d127671bcaa93ad894a63330825219f1a0a44451f22"
+    },
+    "NOTICE.md": {
+      "bytes": 499,
+      "sha256": "b1e98d4371d529d9c2a26e0d72a8ed21f0b4095b789895c12f75f23dd3a95df3"
+    },
+    "README.md": {
+      "bytes": 10073,
+      "sha256": "e8f1a82d9158fa10984d01e9a03066561ab7c5021cd035b3684fc08d8875e0f7"
+    },
+    "config.json": {
+      "bytes": 657,
+      "sha256": "abfd0b11b8991d1820921c545ac9601df881f3262a6e31721b7b2d77441dd1d6"
+    },
+    "text_encoder/LICENSE": {
+      "bytes": 11357,
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    },
+    "text_encoder/chat_template.json": {
+      "bytes": 5502,
+      "sha256": "6f8a6a55027e3da5160105556cda5dd69f6423f1c32645f6730d32de7773d0c4"
+    },
+    "text_encoder/config.json": {
+      "bytes": 1693,
+      "sha256": "5d012a1c2bbb87e26a5d2683b5daa969f6a40ca3e024c74a945bed7590d36309"
+    },
+    "text_encoder/merges.txt": {
+      "bytes": 1671839,
+      "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+    },
+    "text_encoder/model.safetensors": {
+      "bytes": 3845166228,
+      "sha256": "5dea352635b0d1f76901dd1977c3d4ac99bda6526053137cb4f2a881df93865c"
+    },
+    "text_encoder/tokenizer.json": {
+      "bytes": 7032403,
+      "sha256": "a5d85b6dcc535e6b93115a9ef287e6132fdbf30270da6218194ba742261173c7"
+    },
+    "text_encoder/tokenizer_config.json": {
+      "bytes": 10868,
+      "sha256": "c2da771801886ad9ae98181793ffd3dfb7f1af30f6f7c6a4e15d7dbba52e2399"
+    },
+    "text_encoder/vocab.json": {
+      "bytes": 2776833,
+      "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+    },
+    "transformer/config.json": {
+      "bytes": 1165,
+      "sha256": "f091cbc024629c0a47d61d45378b95357b0e446dd4a5f6500ec0d7fae831d280"
+    },
+    "transformer/model.safetensors": {
+      "bytes": 6151786641,
+      "sha256": "5df762cae438e4ce261fd3fd567cfa85ef2d00d2142b502448fa882b18642768"
+    },
+    "vae/ae.safetensors": {
+      "bytes": 336211292,
+      "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+    }
+  },
+  "repo": "VisualInference/FLUX-3-Image-Klein-MLX-8bit",
+  "revision": "4e3428b948f1c5f4ce8c5f69c776e34e237792d5"
+}

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -83,11 +84,14 @@ func TestReleaseArchives(t *testing.T) {
 	for _, mode := range []string{"bundle", "thin"} {
 		t.Run(mode, func(t *testing.T) {
 			path := extractArchive(t, filepath.Join(dist, "harness-router-"+mode+".tar.gz"))
-			for _, want := range []string{".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "skills/harness-router/SKILL.md", "references/vendoring.md", "assets/decision-eval-prompts.jsonl", "adapters/claude-code.yaml", "scripts/calibrate.sh"} {
+			for _, want := range []string{".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".mcp.json", "references/mcp-configuration.md", "skills/harness-router/SKILL.md", "references/vendoring.md", "references/decision-models.md", "references/native-turn.md", "references/routing-flow.svg", "references/routing-flow.mmd", "assets/decision-eval-prompts.jsonl", "adapters/claude-code.yaml", "hooks/claude-code.json", "hooks/codex.json", "adapters/native-hook.cjs", "adapters/pi-native.mjs", "scripts/calibrate.sh",
+				"references/local-images.md", "scripts/install-ming.py", "scripts/ming-requirements.txt", "scripts/ming-worker.py", "scripts/ming-sandbox.py",
+				"scripts/install-flux3.py", "scripts/flux3-manifest.json", "scripts/flux3-worker.py", "scripts/flux3-requirements.txt"} {
 				if _, err := os.Stat(filepath.Join(path, want)); err != nil {
 					t.Fatal(err)
 				}
 			}
+			launcher := readMCPLauncher(t, path)
 			var hashes map[string]string
 			raw, err := os.ReadFile(filepath.Join(path, "vendor", "checksums.json"))
 			if err != nil {
@@ -110,7 +114,8 @@ func TestReleaseArchives(t *testing.T) {
 				// An owner may package this same wrapper for any HTTPS mirror of the pins.
 				put(t, filepath.Join(path, "vendor", "release-url.txt"), []byte(mirrors.URL+"\n"))
 			}
-			exe, err := bootstrap(t, path, t.TempDir(), ca)
+			home := t.TempDir()
+			exe, err := bootstrap(t, path, home, ca)
 			if err != nil {
 				t.Fatalf("archive bootstrap failed: %s %v", exe, err)
 			}
@@ -126,6 +131,31 @@ func TestReleaseArchives(t *testing.T) {
 			target := runtime.GOOS + "-" + runtime.GOARCH
 			if hex.EncodeToString(h.Sum(nil)) != hashes[target] {
 				t.Fatal("bootstrap output differs from published hash")
+			}
+			cmd := exec.Command(launcher.Command, launcher.Args...)
+			cmd.Dir = t.TempDir()
+			cmd.Env = append(os.Environ(), "HARNESS_ROUTER_HOME="+home)
+			cmd.Stdin = strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"package-test","version":"1"}}}` + "\n" +
+				`{"jsonrpc":"2.0","method":"notifications/initialized"}` + "\n" +
+				`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_config","arguments":{"scope":"workspace"}}}` + "\n")
+			raw, err = cmd.Output()
+			if err != nil {
+				t.Fatalf("packaged MCP failed: %v", err)
+			}
+			lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+			if len(lines) != 2 {
+				t.Fatalf("unexpected MCP frame count: %d", len(lines))
+			}
+			var call struct {
+				Result struct {
+					IsError           bool
+					StructuredContent struct{ Scope, Workspace string }
+				}
+			}
+			cwd, err := filepath.EvalSymlinks(cmd.Dir)
+			if err != nil || json.Unmarshal([]byte(lines[1]), &call) != nil || call.Result.IsError ||
+				call.Result.StructuredContent.Scope != "workspace" || call.Result.StructuredContent.Workspace != cwd {
+				t.Fatal("packaged get_config did not return the host workspace")
 			}
 		})
 	}

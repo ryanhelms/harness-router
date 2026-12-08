@@ -1,19 +1,23 @@
 {
   "name": "harness-router",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
-  "description": "Local LLM routing gateway and cross-harness setup skill.",
+  "description": "Route models by workspace, supervise native coding sessions, and stream Claude Code, Codex, and Gemini fan-outs.",
   "keywords": [
     "pi-package"
   ],
   "pi": {
     "skills": [
       "./skills"
+    ],
+    "extensions": [
+      "./adapters/pi-native.mjs"
     ]
   },
   "files": [
     ".claude-plugin",
     ".codex-plugin",
+    ".mcp.json",
     "skills",
     "scripts",
     "references",
@@ -29,6 +33,7 @@
     "AGENTS.md",
     "CLAUDE.md",
     "Makefile",
-    "README.md"
+    "README.md",
+    "hooks"
   ]
 }

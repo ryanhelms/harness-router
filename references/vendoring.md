@@ -10,7 +10,7 @@ The marketplace plugin and the thin archive both use the versioned GitHub releas
 
 To publish a new version:
 
-1. Update `vendor/release-url.txt` to the new release tag and run `make dist`. Commit the URL and generated checksums together.
+1. Update `vendor/release-url.txt` to the new release tag and run `make dist`. Commit the URL, generated checksums and generated `.mcp.json` together. The MCP manifest embeds the platform pins and the stdio launcher from `scripts/mcp-launch.cjs` so that both harnesses can launch in the project directory.
 2. Tag that commit and upload the six named binaries and `checksums.json` from `dist/release/`, plus both plugin archives from `dist/`, to the tagged release.
 3. For a third-party marketplace, extract `dist/harness-router-thin.tar.gz` into the plugin directory and point the catalog at it. To use your own HTTPS mirror, supply `BASE_URL` when running `make thin` or set `HARNESS_ROUTER_RELEASE_BASE_URL` during installation. Every mirror must serve the bytes pinned in the wrapper.
 

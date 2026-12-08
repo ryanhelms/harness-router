@@ -20,6 +20,7 @@ func (f classify) Classify(ctx context.Context, m config.Model, q, p string) (st
 }
 func TestToolContinuationsSkipDecision(t *testing.T) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	for _, p := range []string{"anthropic", "chat", "responses", "gemini"} {
 		t.Run(p, func(t *testing.T) {
 			e := New(classify(func(context.Context, config.Model, string, string) (string, error) {
@@ -43,6 +44,7 @@ func TestToolContinuationsSkipDecision(t *testing.T) {
 }
 func TestDecisionFallbacks(t *testing.T) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	r, _ := fixture(Fixture{Prompt: "pick an option"})
 	e := New(classify(func(ctx context.Context, _ config.Model, _, _ string) (string, error) {
 		<-ctx.Done()
@@ -68,6 +70,7 @@ func TestDecisionFallbacks(t *testing.T) {
 }
 func TestPrivacyPrecedesOverrideAndCapabilityFilter(t *testing.T) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	remote := config.Model{URL: "https://example.com", Model: "api", Protocol: "chat", Tools: true, MaxContext: 1000000}
 	c.Models["cloud/api"] = remote
 	c.Decision = []string{"cloud/api"}
@@ -91,6 +94,7 @@ func TestPrivacyPrecedesOverrideAndCapabilityFilter(t *testing.T) {
 }
 func TestColdVsWarmTurn(t *testing.T) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	c.Stickiness = "turn"
 	e := New(classify(func(context.Context, config.Model, string, string) (string, error) {
 		return `{"tier":"coding","confidence":0.75,"reason":"Code work"}`, nil
@@ -107,6 +111,7 @@ func TestLiveCalibration(t *testing.T) {
 		t.Skip("set direct local Ollama URL for live verification")
 	}
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	id := c.Decision[0]
 	m := c.Models[id]
 	m.URL = base
@@ -127,6 +132,7 @@ func TestLiveCalibration(t *testing.T) {
 }
 func BenchmarkStageAWithIR(b *testing.B) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	e := New(nil)
 	raw := []byte(`{"model":"coding","messages":[{"role":"system","content":"You are a coding assistant."},{"role":"user","content":"` + strings.Repeat("review this implementation ", 48) + `"}],"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}}]}`)
 	b.ReportAllocs()
@@ -143,6 +149,7 @@ func BenchmarkStageAWithIR(b *testing.B) {
 
 func TestStickyPrimaryRetainsCompatibleFailover(t *testing.T) {
 	c := config.Defaults()
+	c.RoutingMode = "tier_first"
 	pinned := c.Decision[0]
 	c.Models["second"] = c.Models[pinned]
 	unsupported := c.Models[pinned]

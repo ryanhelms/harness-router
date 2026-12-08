@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,7 @@ func TestDevelopmentAssetsReloadAndProductionIsolation(t *testing.T) {
 	dir := t.TempDir()
 	public := filepath.Join(dir, "public")
 	os.Mkdir(public, 0700)
-	for _, n := range []string{"app.js", "index.html", "style.css", "routing.html", "routing.css", "routing.js"} {
+	for _, n := range developmentFiles {
 		os.WriteFile(filepath.Join(public, n), []byte(n), 0600)
 	}
 	os.WriteFile(filepath.Join(dir, "dev-reload.js"), []byte("const revision='__HARNESS_ROUTER_DEV_REVISION__';"), 0600)
@@ -52,15 +53,16 @@ func TestDevelopmentAssetsReloadAndProductionIsolation(t *testing.T) {
 	if err != nil || !bytes.Contains(editor, []byte(rulesRevision)) {
 		t.Fatalf("rule editor reload client is missing: %v", err)
 	}
-	ticket, e := srv.MintTicket()
+	ticket, e := srv.MintTicket(dir)
 	if e != nil {
 		t.Fatal(e)
 	}
-	cookie, ok := srv.auth.exchange(ticket)
+	cookie, view, ok := srv.auth.exchange(ticket)
 	if !ok {
 		t.Fatal("exchange")
 	}
-	r.AddCookie(&http.Cookie{Name: cookieName, Value: cookie})
+	r.Header.Set("X-Harness-Router-View", view)
+	r.AddCookie(&http.Cookie{Name: viewCookieName(sha256.Sum256([]byte(view))), Value: cookie})
 	w = httptest.NewRecorder()
 	srv.ServeHTTP(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), rulesRevision) {

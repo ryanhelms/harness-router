@@ -35,6 +35,7 @@ func TestDashboardRoutingEditor(t *testing.T) {
 	upA, upB := upstream(t, response(&first)), upstream(t, response(&second))
 	a := backend(upA.URL, "chat")
 	a.KeyEnv = "PRIVATE_PROVIDER_KEY_NAME"
+	t.Setenv(a.KeyEnv, "fixture")
 	server, front := system(t, map[string]config.Model{"a": a, "b": backend(upB.URL, "chat")}, "a", "b")
 	t.Cleanup(server.Close)
 	c := server.Config.Load()
@@ -48,9 +49,11 @@ func TestDashboardRoutingEditor(t *testing.T) {
 	if err := os.WriteFile(file, yml, 0600); err != nil {
 		t.Fatal(err)
 	}
+	fixtureAttest(t, server.Home)
 	if err := server.Config.Reload(server.Home); err != nil {
 		t.Fatal(err)
 	}
+	var session struct{ View string }
 	req := func(method, path, body, origin, media string, expected int) []byte {
 		t.Helper()
 		r, err := http.NewRequest(method, front.URL+path, strings.NewReader(body))
@@ -58,6 +61,9 @@ func TestDashboardRoutingEditor(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.Header.Set("Authorization", "Bearer test-bearer")
+		if session.View != "" {
+			r.Header.Set("X-Harness-Router-View", session.View)
+		}
 		if origin != "" {
 			r.Header.Set("Origin", origin)
 		}
@@ -98,11 +104,17 @@ func TestDashboardRoutingEditor(t *testing.T) {
 		t.Fatal(err)
 	}
 	front.Client().Jar = jar
-	ticket, err := server.UI.MintTicket()
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	req("POST", "/_router/ui/exchange", encode(obj{"ticket": ticket}), origin, media, 200)
+	ticket, err := server.UI.MintTicket(workspace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(req("POST", "/_router/ui/exchange", encode(obj{"ticket": ticket}), origin, media, 200), &session); err != nil {
+		t.Fatal(err)
+	}
 	data := req("GET", api, "", "", "", 200)
 	var snapshot config.RoutingSnapshot
 	if err := json.Unmarshal(data, &snapshot); err != nil {
@@ -112,10 +124,11 @@ func TestDashboardRoutingEditor(t *testing.T) {
 	if err := json.Unmarshal(data, &shape); err != nil {
 		t.Fatal(err)
 	}
-	if len(shape) != 4 || len(snapshot.Models) != 2 || snapshot.Rules == nil || bytes.Contains(data, []byte(a.KeyEnv)) || bytes.Contains(data, []byte(c.DecisionPrompt)) || bytes.Contains(data, []byte(upA.URL)) {
+	activation, _ := shape["activation"].(map[string]any)
+	if len(shape) != 13 || activation["status"] != "applied" || activation["active_revision"] != snapshot.Revision || shape["routing_mode"] != "tier_first" || shape["scope"] != "global" || shape["workspace"] != workspace || shape["has_override"] != false || len(snapshot.Models) != 2 || snapshot.Rules == nil || bytes.Contains(data, []byte(a.KeyEnv)) || bytes.Contains(data, []byte(c.DecisionPrompt)) || bytes.Contains(data, []byte(upA.URL)) {
 		t.Fatal("unexpected dashboard projection", string(data))
 	}
-	for _, route := range []struct{ method, path string }{{"PUT", api}, {"POST", preview}} {
+	for _, route := range []struct{ method, path string }{{"PUT", api}, {"POST", preview}, {"DELETE", api + "?scope=workspace"}} {
 		for _, badOrigin := range []string{"", "null", "http://localhost:1", origin + "/", "https" + strings.TrimPrefix(origin, "http")} {
 			req(route.method, route.path, "{}", badOrigin, media, 403)
 		}
@@ -129,14 +142,20 @@ func TestDashboardRoutingEditor(t *testing.T) {
 	req("PUT", api, encode(obj{"revision": snapshot.Revision, "rules": []any{}}), origin, media, 400)
 	rule := config.Rule{Name: "Review", Enabled: true, Harness: "codex", Keywords: []string{"review"}, Target: "coding"}
 	snapshot.Tiers["coding"] = []string{"b", "a"}
-	workspace := t.TempDir()
-	alias := filepath.Join(t.TempDir(), "alias")
-	if err := os.Symlink(workspace, alias); err != nil {
-		alias = workspace
+	for _, query := range []string{"?scope=other", "?scope=", "?scope=global&scope=workspace", "?cwd=/other", "?scope=workspace&cwd=/other"} {
+		req("GET", api+query, "", "", "", 400)
 	}
-	rule.Workspace = filepath.Join(alias, "future")
+	req("DELETE", api, encode(obj{"revision": snapshot.Revision}), origin, media, 400)
+	sibling := t.TempDir()
+	rule.Workspace = workspace
 	rules := []config.Rule{rule}
-	body := obj{"tiers": snapshot.Tiers, "rules": rules, "prompt": "review my work", "harness": "codex", "cwd": filepath.Join(alias, "future", "child")}
+	body := obj{"tiers": snapshot.Tiers, "rules": rules, "prompt": "review my work", "harness": "codex", "cwd": sibling}
+	req("POST", preview, encode(body), origin, media, 403)
+	delete(body, "cwd")
+	rules[0].Workspace = sibling
+	req("POST", preview, encode(body), origin, media, 403)
+	req("PUT", api, encode(obj{"rules": rules, "tiers": snapshot.Tiers, "revision": snapshot.Revision}), origin, media, 403)
+	rules[0].Workspace = workspace
 	var decision router.Decision
 	for _, trial := range []struct{ prompt, stage, tier, matched string }{
 		{"review my work", "A", "coding", "Review"},
@@ -159,8 +178,7 @@ func TestDashboardRoutingEditor(t *testing.T) {
 	if err != nil || !bytes.Equal(stored, yml) {
 		t.Fatal("preview wrote to config", err)
 	}
-	// Save a harness-only scope (the hypothetical future workspace cannot be
-	// registered as an inference context yet).
+	// Save a global rule, then override its destination for one workspace.
 	rules[0].Workspace = ""
 	update := obj{"tiers": snapshot.Tiers, "rules": rules, "revision": snapshot.Revision}
 	encoded := req("PUT", api, encode(update), origin, media, 200)
@@ -172,15 +190,60 @@ func TestDashboardRoutingEditor(t *testing.T) {
 		t.Fatal("save did not update revision and rule")
 	}
 	req("PUT", api, encode(update), origin, media, 409)
-	chatBody := chat("review the new draft")
-	chatBody["model"] = "auto"
-	if status, _, body := call(t, front, "/h/codex/v1/chat/completions", chatBody); status != 200 {
-		t.Fatalf("post-save inference: %d %s", status, body)
+	const scoped = api + "?scope=workspace"
+	readSettings := func(data []byte) config.RoutingSnapshot {
+		t.Helper()
+		var snap config.RoutingSnapshot
+		if err := json.Unmarshal(data, &snap); err != nil {
+			t.Fatal(err)
+		}
+		return snap
 	}
-	if first.Load() != 0 || second.Load() != 1 {
-		t.Fatalf("expected only selected backend: first=%d second=%d", first.Load(), second.Load())
+	inherited := readSettings(req("GET", scoped, "", "", "", 200))
+	if inherited.HasOverride || len(inherited.Rules) != 1 || inherited.Revision != saved.Revision {
+		t.Fatalf("workspace should inherit global save: %+v", inherited)
 	}
+	rules[0].Target = "a"
 	update["revision"] = saved.Revision
+	override := readSettings(req("PUT", scoped, encode(update), origin, media, 200))
+	if !override.HasOverride || override.Rules[0].Target != "a" {
+		t.Fatal("workspace save did not apply")
+	}
+	current := readSettings(req("GET", api, "", "", "", 200))
+	if current.HasOverride || current.Rules[0].Target != "coding" {
+		t.Fatal("workspace save changed the global default")
+	}
+	route := func(path string, expectFirst, expectSecond int32) {
+		t.Helper()
+		chatBody := chat("review the new draft")
+		chatBody["model"] = "auto"
+		if status, _, body := call(t, front, path, chatBody); status != 200 {
+			t.Fatalf("post-save inference: %d %s", status, body)
+		}
+		if first.Load() != expectFirst || second.Load() != expectSecond {
+			t.Fatalf("unexpected model: first=%d second=%d", first.Load(), second.Load())
+		}
+	}
+	endpoint := func(dir string) string {
+		t.Helper()
+		ctx, err := server.Register(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "/h/codex/w/" + ctx.ID + "/v1/chat/completions"
+	}
+	workspaceEndpoint := endpoint(workspace)
+	route(workspaceEndpoint, 1, 0)
+	route(endpoint(sibling), 1, 1)
+	route("/h/codex/v1/chat/completions", 1, 2)
+	req("DELETE", scoped, encode(obj{"revision": saved.Revision}), origin, media, 409)
+	req("DELETE", scoped, "{}", origin, media, 400)
+	reset := readSettings(req("DELETE", scoped, encode(obj{"revision": override.Revision}), origin, media, 200))
+	if reset.HasOverride || reset.Rules[0].Target != "coding" {
+		t.Fatal("reset did not restore the global rule")
+	}
+	route(workspaceEndpoint, 1, 3)
+	update["revision"] = reset.Revision
 	update["rules"] = []config.Rule{}
 	req("PUT", api, encode(update), origin, media, 200)
 	if len(server.Config.Load().Rules) != 0 {

@@ -1,0 +1,40 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -r \"${PLUGIN_ROOT}/adapters/native-hook.sh\" ]; then set -- codex; . \"${PLUGIN_ROOT}/adapters/native-hook.sh\"; else exit 2; fi",
+            "timeout": 90,
+            "commandWindows": "powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try { & (Get-Command node.exe -CommandType Application -ErrorAction Stop) ([IO.Path]::Combine([Environment]::GetEnvironmentVariable('PLUGIN_ROOT'),'adapters','native-hook.cjs')) codex; if ((Get-Variable LASTEXITCODE -ValueOnly) -ne 0) { exit 2 } } catch { exit 2 }\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -r \"${PLUGIN_ROOT}/adapters/native-hook.sh\" ]; then set -- codex native-complete; . \"${PLUGIN_ROOT}/adapters/native-hook.sh\"; else echo '{}'; fi",
+            "timeout": 3,
+            "commandWindows": "powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try { & (Get-Command node.exe -CommandType Application -ErrorAction Stop) ([IO.Path]::Combine([Environment]::GetEnvironmentVariable('PLUGIN_ROOT'),'adapters','native-hook.cjs')) codex native-complete | Out-Null } catch {} ; Write-Output '{}'; exit 0\""
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -r \"${PLUGIN_ROOT}/adapters/native-hook.sh\" ]; then set -- codex native-complete; . \"${PLUGIN_ROOT}/adapters/native-hook.sh\"; else echo '{}'; fi",
+            "timeout": 3,
+            "commandWindows": "powershell.exe -NoLogo -NoProfile -NonInteractive -Command \"try { & (Get-Command node.exe -CommandType Application -ErrorAction Stop) ([IO.Path]::Combine([Environment]::GetEnvironmentVariable('PLUGIN_ROOT'),'adapters','native-hook.cjs')) codex native-complete | Out-Null } catch {} ; Write-Output '{}'; exit 0\""
+          }
+        ]
+      }
+    ]
+  }
+}

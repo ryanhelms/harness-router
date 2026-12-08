@@ -66,7 +66,7 @@ func TestRuleValidation(t *testing.T) {
 	}
 }
 
-func TestRuleWorkspaceResolvesAliasIncludingFutureSubdirectory(t *testing.T) {
+func TestRuleWorkspaceSelectorsAreLexical(t *testing.T) {
 	root := t.TempDir()
 	real := filepath.Join(root, "actual")
 	alias := filepath.Join(root, "shortcut")
@@ -84,10 +84,10 @@ func TestRuleWorkspaceResolvesAliasIncludingFutureSubdirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Rules[0].Workspace != entered || c.MatchRule("", filepath.Join(canonical, "future", "src"), "") == nil {
-		t.Fatal("workspace did not preserve entered spelling and match canonical descendant")
+	if c.Rules[0].Workspace != entered || c.MatchRule("", filepath.Join(canonical, "future", "src"), "") != nil {
+		t.Fatal("preparation resolved an untrusted selector on disk")
 	}
-	if c.MatchRule("", filepath.Join(canonical, "future-other"), "") != nil {
-		t.Fatal("matched sibling with common prefix")
+	if c.MatchRule("", filepath.Join(entered, "src"), "") == nil || c.MatchRule("", entered+"-other", "") != nil {
+		t.Fatal("selector must match its own lexical descendants only")
 	}
 }

@@ -17,6 +17,12 @@ type Attempt struct {
 	Reason  string `json:"reason"`
 }
 type Event struct {
+	Native        *NativeOutcome `json:"native,omitempty"`
+	WorkType      string         `json:"work_type,omitempty"`
+	SelectedModel string         `json:"selected_model,omitempty"`
+	JobID         string         `json:"job_id,omitempty"`
+
+	Destination      string    `json:"destination,omitempty"`
 	Attempts         []Attempt `json:"attempts,omitempty"`
 	ID               string    `json:"id"`
 	Timestamp        time.Time `json:"timestamp"`
@@ -41,6 +47,20 @@ type Event struct {
 	DecisionFallback bool      `json:"decision_fallback"`
 	PrivacyBlocked   bool      `json:"privacy_blocked"`
 	Protocol         string    `json:"protocol"`
+}
+
+// Optional measurements stay absent when a native harness did not report them.
+type NativeOutcome struct {
+	ElapsedSource string   `json:"elapsed_source,omitempty"`
+	SessionID     string   `json:"session_id,omitempty"`
+	TurnID        string   `json:"turn_id,omitempty"`
+	GroupID       string   `json:"group_id,omitempty"`
+	Status        string   `json:"status"`
+	Model         string   `json:"model,omitempty"`
+	ElapsedMS     *int64   `json:"elapsed_ms,omitempty"`
+	InputTokens   *int64   `json:"input_tokens,omitempty"`
+	OutputTokens  *int64   `json:"output_tokens,omitempty"`
+	CostUSD       *float64 `json:"cost_usd,omitempty"`
 }
 
 type Path struct {

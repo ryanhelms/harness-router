@@ -8,6 +8,7 @@ import (
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,18 +19,30 @@ import (
 type Classifier interface {
 	Classify(context.Context, config.Model, string, string) (string, error)
 }
+type WorkScore struct {
+	WorkType string  `json:"work_type"`
+	Score    float64 `json:"score"`
+}
 type Decision struct {
-	Stage           string   `json:"stage"`
-	Tier            string   `json:"tier"`
-	Confidence      float64  `json:"confidence"`
-	Reason          string   `json:"reason"`
-	MatchedRule     string   `json:"matched_rule,omitempty"`
-	DecisionBackend string   `json:"decision_backend"`
-	DecisionMS      float64  `json:"decision_ms"`
-	Fallback        bool     `json:"decision_fallback"`
-	Private         bool     `json:"private"`
-	SchemaValid     bool     `json:"schema_valid"`
-	Chain           []string `json:"chain"`
+	WorkerReadiness   string      `json:"worker_readiness,omitempty"`
+	LeadingScores     []WorkScore `json:"leading_scores,omitempty"`
+	WorkType          string      `json:"work_type,omitempty"`
+	Capability        string      `json:"capability,omitempty"`
+	SelectedCandidate string      `json:"selected_candidate,omitempty"`
+	EligibleModels    []string    `json:"eligible_models,omitempty"`
+	ImageSize         int         `json:"image_size,omitempty"`
+	Destination       string      `json:"destination,omitempty"`
+	Stage             string      `json:"stage"`
+	Tier              string      `json:"tier"`
+	Confidence        float64     `json:"confidence"`
+	Reason            string      `json:"reason"`
+	MatchedRule       string      `json:"matched_rule,omitempty"`
+	DecisionBackend   string      `json:"decision_backend"`
+	DecisionMS        float64     `json:"decision_ms"`
+	Fallback          bool        `json:"decision_fallback"`
+	Private           bool        `json:"private"`
+	SchemaValid       bool        `json:"schema_valid"`
+	Chain             []string    `json:"chain"`
 }
 type session struct {
 	Backend, Tier, Scope string
@@ -38,6 +51,7 @@ type session struct {
 	Expires              time.Time
 }
 type Engine struct {
+	Available       func(string, config.Model) bool
 	Client          Classifier
 	mu              sync.Mutex
 	sessions        map[string]session
@@ -114,10 +128,18 @@ func sensitive(c *config.Config, r *ir.Request) bool {
 	return false
 }
 func compatible(m config.Model, r *ir.Request, priv bool) bool {
-	return (!priv || m.Local) && (!r.Vision || m.Vision) && (!r.NeedsTools || m.Tools) && (!r.Reasoning || m.Reasoning) && m.MaxContext >= r.Tokens && r.OutputBudget <= m.MaxContext-r.Tokens
+	return m.Capability() == config.TextGeneration && (!priv || m.Local) && (!r.Vision || m.Vision) && (!r.NeedsTools || m.Tools) && (!r.Reasoning || m.Reasoning) && m.MaxContext >= r.Tokens && r.OutputBudget <= m.MaxContext-r.Tokens
 }
 func candidates(c *config.Config, r *ir.Request, tier, provider string, priv bool) []string {
 	ids := c.Tiers[tier]
+	if w := c.WorkType(tier); w != nil {
+		ids = nil
+		if w.Enabled && w.Capability == config.TextGeneration {
+			for _, candidate := range w.Candidates {
+				ids = append(ids, candidate.Model)
+			}
+		}
+	}
 	if _, ok := c.Models[tier]; ok {
 		ids = []string{tier}
 	}
@@ -176,6 +198,9 @@ func PreviewRules(c *config.Config, r *ir.Request) Decision {
 }
 
 func (e *Engine) route(ctx context.Context, c *config.Config, r *ir.Request, preview bool) (d Decision) {
+	if !c.TierFirst() {
+		return e.nativeDecision(ctx, c, r, preview)
+	}
 	start := time.Now()
 	defer func() { d.DecisionMS = float64(time.Since(start).Nanoseconds()) / 1e6 }()
 	s := e.prior(r)
@@ -191,7 +216,7 @@ func (e *Engine) route(ctx context.Context, c *config.Config, r *ir.Request, pre
 			name := strings.TrimPrefix(word, "@")
 			if name == "local" || name == "private" {
 				local = true
-			} else if _, ok := c.Tiers[name]; ok {
+			} else if _, ok := c.Tiers[name]; ok || c.WorkType(name) != nil {
 				tag = name
 			} else {
 				found := false
@@ -225,13 +250,13 @@ func (e *Engine) route(ctx context.Context, c *config.Config, r *ir.Request, pre
 	case r.Tokens > c.LargeTokens:
 		tier = "large_context"
 		d.Reason = "Large context threshold"
-	case c.Tiers[r.Model] != nil:
+	case c.Tiers[r.Model] != nil || c.WorkType(r.Model) != nil:
 		tier = r.Model
 		d.Reason = "Explicit tier"
 	case c.Models[r.Model].Model != "":
 		tier = r.Model
 		d.Reason = "Explicit backend"
-	case c.Tiers[tag] != nil:
+	case c.Tiers[tag] != nil || c.WorkType(tag) != nil:
 		tier = tag
 		d.Reason = "Inline tier"
 	case provider != "":
@@ -335,7 +360,7 @@ func (e *Engine) route(ctx context.Context, c *config.Config, r *ir.Request, pre
 		d.Chain = nil
 		d.Reason = "Private external media blocked"
 	}
-	if d.Stage == "sticky" && s.Backend != "" && compatible(c.Models[s.Backend], r, d.Private) && c.Models[s.Backend].Model != "" {
+	if d.Stage == "sticky" && s.Backend != "" && (c.WorkType(tier) == nil || slices.Contains(d.Chain, s.Backend)) && compatible(c.Models[s.Backend], r, d.Private) && c.Models[s.Backend].Model != "" {
 		ids := []string{s.Backend}
 		for _, id := range d.Chain {
 			if id != s.Backend {
@@ -390,7 +415,7 @@ func (e *Engine) Handoff(r *ir.Request, to string) bool {
 // MetadataReason keeps an unconstrained model reply out of the persistent
 // log. test-route still exposes the actual bounded classifier explanation.
 func (d Decision) MetadataReason() string {
-	if d.Stage == "B" && !d.Fallback {
+	if d.Destination == "" && d.Stage == "B" && !d.Fallback {
 		switch d.Tier {
 		case "coding":
 			return "Implementation or debugging"

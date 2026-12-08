@@ -1,0 +1,38 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -r \"${CLAUDE_PLUGIN_ROOT}/adapters/native-hook.sh\" ]; then set -- claude-code; . \"${CLAUDE_PLUGIN_ROOT}/adapters/native-hook.sh\"; else exit 2; fi",
+            "timeout": 90,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -r \"${CLAUDE_PLUGIN_ROOT}/adapters/native-hook.sh\" ]; then set -- claude-code native-complete; . \"${CLAUDE_PLUGIN_ROOT}/adapters/native-hook.sh\"; else echo '{}'; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -r \"${CLAUDE_PLUGIN_ROOT}/adapters/native-hook.sh\" ]; then set -- claude-code native-complete; . \"${CLAUDE_PLUGIN_ROOT}/adapters/native-hook.sh\"; else echo '{}'; fi",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

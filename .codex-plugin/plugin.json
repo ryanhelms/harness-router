@@ -1,14 +1,16 @@
 {
   "name": "harness-router",
-  "version": "0.1.1",
-  "description": "Local LLM routing and live decision calibration for coding harnesses.",
+  "version": "0.1.2",
+  "description": "Route models by workspace, supervise native coding sessions, and stream Claude Code, Codex, and Gemini fan-outs.",
   "author": {
     "name": "ryanhelms"
   },
   "skills": "./skills/",
   "interface": {
     "displayName": "Harness Router",
-    "shortDescription": "Set up and calibrate a local LLM gateway",
+    "shortDescription": "Route models and stream native sessions",
     "developerName": "ryanhelms"
-  }
+  },
+  "hooks": "./hooks/codex.json",
+  "mcpServers": "./.mcp.json"
 }

@@ -177,7 +177,7 @@ func run(ctx context.Context, m Manifest, home string, rt service.Runtime, args 
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = out
 	cmd.Stderr = os.Stderr
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), wrappedHook+"=1", wrappedHook+"_HARNESS="+m.Name)
 	for k, v := range m.Run.Env {
 		cmd.Env = append(cmd.Env, k+"="+expand.Replace(v))
 	}
@@ -222,7 +222,19 @@ func Command(ctx context.Context, args []string, home string, ensure Starter, ou
 		return errors.New("missing adapter command")
 	}
 	verb := args[0]
+	tierFirst := false
+	if verb == "print-env" || verb == "run" || verb == "attach" {
+		var cfg config.Store
+		if err := cfg.Reload(home); err == nil {
+			tierFirst = cfg.Load().TierFirst()
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
 	if verb == "print-env" {
+		if !tierFirst {
+			return errors.New("provider-first uses the native harness session; run harness-router run <name> -- [args], or explicitly configure routing_mode: tier_first for gateway clients")
+		}
 		return printEnv(ctx, args[1:], ensure, out)
 	}
 	manifests, e := Load(home)
@@ -259,13 +271,16 @@ func Command(ctx context.Context, args []string, home string, ensure Starter, ou
 		if len(args) > 2 && args[2] != "--" {
 			return errors.New("usage: run <name> -- [harness arguments]")
 		}
-		rt, e := ensure(ctx)
-		if e != nil {
-			return e
-		}
 		pass := []string{}
 		if len(args) > 2 {
 			pass = args[3:]
+		}
+		if !tierFirst {
+			return nativeRun(ctx, m, home, pass, out)
+		}
+		rt, e := ensure(ctx)
+		if e != nil {
+			return e
 		}
 		return run(ctx, m, home, rt, pass, out)
 	}
@@ -287,9 +302,12 @@ func Command(ctx context.Context, args []string, home string, ensure Starter, ou
 			return e
 		})
 	}
-	rt, e := ensure(ctx)
-	if e != nil {
-		return e
+	var rt service.Runtime
+	if tierFirst {
+		rt, e = ensure(ctx)
+		if e != nil {
+			return e
+		}
 	}
 	exe, e := os.Executable()
 	if e != nil {
@@ -308,6 +326,17 @@ func Command(ctx context.Context, args []string, home string, ensure Starter, ou
 					continue
 				}
 				return e
+			}
+			if !tierFirst {
+				if !supportsNative(n) {
+					if name == "all" {
+						fmt.Fprintf(out, "Skipped %s: no blocking native hook; use harness-router native-turn --harness %s\n", n, n)
+						continue
+					}
+					return unsupportedNative(n)
+				}
+				a.Strategy = "wrapper"
+				a.Attach.Wrapper = true
 			}
 			if e := attach(a, home, exe, rt.AdapterURL()+"/h/"+n); e != nil {
 				return fmt.Errorf("attach %s: %w", n, e)

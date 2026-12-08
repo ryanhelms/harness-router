@@ -11,6 +11,7 @@ import (
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/egress"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/media"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/router"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ui"
@@ -32,25 +33,36 @@ type Workspace struct {
 	Repo string `json:"repo_root"`
 }
 type Server struct {
-	history     *responseHistory
-	debug       chan payload
-	Config      *config.Store
-	Engine      *router.Engine
-	Client      *egress.Client
-	Log         *telemetry.Store
-	UI          *ui.Server
-	Token, Home string
-	Health      http.HandlerFunc
-	OnStop      func()
-	mu          sync.RWMutex
-	contexts    map[string]Workspace
+	receipts handoffs
+	managed      managedState
+	DashboardURL string
+	// Zero selects the defaults. Tests and embedded runtimes can supply tighter deadlines.
+	FirstOutputBudget time.Duration
+	StreamIdleTimeout time.Duration
+	Media             *media.Manager
+	history           *responseHistory
+	debug             chan payload
+	Config            *config.Store
+	Engine            *router.Engine
+	Client            *egress.Client
+	Log               *telemetry.Store
+	UI                *ui.Server
+	Token, Home       string
+	Health            http.HandlerFunc
+	OnStop            func()
+	mu                sync.RWMutex
+	contexts          map[string]Workspace
 }
 
 func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
-	cli := egress.New()
-	return &Server{history: newHistory(), Config: c, Engine: router.New(cli), Client: cli, Log: log, UI: ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home), Token: token, Home: home, contexts: map[string]Workspace{}}
+	cli := egress.NewForHome(home)
+	queue := media.New(home)
+	engine := router.New(cli)
+	engine.Available = queue.Available
+	console := ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home).WithExecution(engine, queue, token)
+	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, Media: queue, Token: token, Home: home, contexts: map[string]Workspace{}}
 }
-func (s *Server) Close() { s.history.close() }
+func (s *Server) Close() { s.managed.close(); s.Media.Close(); s.history.close() }
 
 func reply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
@@ -103,14 +115,8 @@ func canonical(cwd string) (Workspace, error) {
 		return Workspace{}, errors.New("cwd must be a directory")
 	}
 	w := Workspace{Cwd: p}
-	for d := p; ; d = filepath.Dir(d) {
-		if _, e = os.Stat(filepath.Join(d, ".git")); e == nil {
-			w.Repo = d
-			break
-		}
-		if filepath.Dir(d) == d {
-			break
-		}
+	if _, err := os.Lstat(filepath.Join(p, ".git")); err == nil {
+		w.Repo = p
 	}
 	return w, nil
 }
@@ -205,14 +211,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, e.Error())
 		return
 	}
-	cfg := s.Config.Load()
+	cfg := s.Config.Load().ForWorkspace(workspace.Cwd)
+	if !cfg.SetupVerified() {
+		problem(w, http.StatusPreconditionFailed, "Run harness-router setup before routing")
+		return
+	}
 	if p == "/v1/models" && r.Method == "GET" {
 		ids := map[string]bool{"auto": true}
 		for k := range cfg.Tiers {
 			ids[k] = true
 		}
-		for k := range cfg.Models {
-			ids[k] = true
+		for k, model := range cfg.Models {
+			if model.Capability() == config.TextGeneration {
+				ids[k] = true
+			}
+		}
+		if cfg.TierFirst() {
+			for _, work := range cfg.WorkTypes {
+				if work.Enabled && work.Capability == config.TextGeneration {
+					ids[work.ID] = true
+				}
+			}
 		}
 		keys := make([]string, 0, len(ids))
 		for k := range ids {
@@ -286,7 +305,17 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case "/_router/native-complete":
+		s.nativeComplete(w,r)
+	case "/_router/operate":
+		s.managedOperation(w, r)
+	case "/_router/native-turn":
+		s.nativeTurn(w, r)
 	case "/_router/context":
+		if !s.Config.Load().SetupVerified() {
+			problem(w, http.StatusPreconditionFailed, "Run harness-router setup before attaching")
+			return
+		}
 		var q struct{ Cwd string }
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&q) != nil {
 			problem(w, 400, "invalid workspace")
@@ -299,24 +328,43 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		}
 		reply(w, 200, v)
 	case "/_router/ui/ticket":
-		t, e := s.UI.MintTicket()
-		if e != nil {
-			problem(w, 500, "ticket creation failed")
+		var q struct {
+			Cwd string `json:"cwd"`
+		}
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+		d.DisallowUnknownFields()
+		if err := d.Decode(&q); err != nil || d.Decode(new(any)) != io.EOF {
+			problem(w, 400, "Expected a workspace directory")
 			return
 		}
-		reply(w, 200, ir.Object{"ticket": t})
+		t, e := s.UI.MintTicket(q.Cwd)
+		if errors.Is(e, ui.ErrInvalidWorkspace) {
+			problem(w, 400, e.Error())
+			return
+		}
+		if e != nil {
+			problem(w, 503, "ticket creation failed")
+			return
+		}
+		reply(w, 200, ir.Object{"ticket": t, "scoped": true, "setup_required": !s.Config.Load().SetupVerified()})
 	case "/_router/reload":
 		if e := s.Config.Reload(s.Home); e != nil {
 			problem(w, 400, e.Error())
 			return
 		}
-		reply(w, 200, ir.Object{"reloaded": true})
+		c := s.Config.Load()
+		reply(w, 200, ir.Object{"reloaded": true, "active_revision": c.Revision(), "setup_verified": c.SetupVerified()})
 	case "/_router/stop":
 		reply(w, 200, ir.Object{"stopping": true})
 		if s.OnStop != nil {
 			go s.OnStop()
 		}
 	case "/_router/test-route":
+		cfg := s.Config.Load()
+		if !cfg.SetupVerified() {
+			problem(w, http.StatusPreconditionFailed, "Run harness-router setup before routing")
+			return
+		}
 		var q struct{ Prompt, Cwd, Harness string }
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&q) != nil {
 			problem(w, 400, "invalid test prompt")
@@ -333,7 +381,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		}
 		raw, _ := json.Marshal(ir.Object{"input": q.Prompt})
 		req, _ := ir.Parse("responses", raw, q.Harness, wk.Cwd, wk.Repo)
-		d := s.Engine.Route(r.Context(), s.Config.Load(), req)
+		d := s.Engine.Route(r.Context(), cfg.ForWorkspace(wk.Cwd), req)
 		reply(w, 200, d)
 	default:
 		problem(w, 404, "unknown control route")
@@ -358,36 +406,74 @@ func (s *Server) proxy(w http.ResponseWriter, httpReq *http.Request, r *ir.Reque
 	finishHistory := s.history.begin(r)
 	defer finishHistory()
 	d := s.Engine.Route(ctx, c, r)
-	upstreamStart := time.Now()
-	ev := telemetry.Event{
-		Timestamp: started.UTC(), Cwd: r.Cwd, RepoRoot: r.Repo, Harness: r.Harness,
+	s.execute(w, ctx, r, c, d, prior, started)
+}
+
+func decisionEvent(r *ir.Request, d router.Decision, started time.Time) telemetry.Event {
+	return telemetry.Event{
+		Timestamp: started.UTC(), Cwd: r.Cwd, RepoRoot: r.Repo, Harness: r.Harness, Destination: d.Destination,
 		Stage: d.Stage, Tier: d.Tier, Confidence: d.Confidence, Reason: d.MetadataReason(),
-		MatchedRule: d.MatchedRule, DecisionBackend: d.DecisionBackend, DecisionMS: d.DecisionMS,
-		DecisionFallback: d.Fallback, Protocol: r.Protocol, Status: 503,
+		WorkType: d.WorkType, SelectedModel: d.SelectedCandidate, MatchedRule: d.MatchedRule, DecisionBackend: d.DecisionBackend, DecisionMS: d.DecisionMS,
+		DecisionFallback: d.Fallback, Protocol: r.Protocol,
 	}
+}
+
+func (s *Server) execute(w http.ResponseWriter, ctx context.Context, r *ir.Request, c *config.Config, d router.Decision, prior *priorTurn, started time.Time) {
+	ev := decisionEvent(r, d, started)
+	if d.Capability == "image.generate" && d.Destination == router.Local {
+		ev.Status = http.StatusConflict
+		s.Log.Record(ev)
+		problem(w, ev.Status, "Image jobs require a native harness submission with a working directory")
+		return
+	}
+	if d.Destination == router.Provider {
+		ev.Status = http.StatusConflict
+		s.Log.Record(ev)
+		problem(w, ev.Status, "The calling harness owns this provider request. Launch it with the native harness-router integration.")
+		return
+	}
+	if d.Destination == router.Block {
+		ev.Status, ev.PrivacyBlocked = http.StatusForbidden, true
+		s.Log.Record(ev)
+		problem(w, ev.Status, d.Reason)
+		return
+	}
+	upstreamStart := time.Now()
+	ev.Status = http.StatusServiceUnavailable
 	defer func() { ev.DurationMS = ms(upstreamStart); s.Log.Record(ev) }()
 	if len(d.Chain) == 0 {
 		ev.PrivacyBlocked = d.Private
 		problem(w, 503, "no compatible backend for "+d.Tier)
 		return
 	}
+	firstBudget := s.FirstOutputBudget
+	if firstBudget <= 0 {
+		firstBudget = 120 * time.Second
+	}
+	deadline := upstreamStart.Add(firstBudget)
 	for i, id := range d.Chain {
 		if ctx.Err() != nil {
 			return
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
 		}
 		if i > 0 {
 			ev.Failovers++
 		}
 		ev.Backend = id
 		m := c.Models[id]
-		if d.Private {
-			if err := s.Client.VerifyLocal(ctx, m); err != nil {
+		attempt, cancel := context.WithCancel(ctx)
+		timer := time.AfterFunc(remaining/time.Duration(len(d.Chain)-i), cancel)
+		if d.Private || d.Destination == router.Local {
+			if err := s.Client.VerifyLocal(attempt, m); err != nil {
 				ev.PrivacyBlocked = true
+				timer.Stop()
+				cancel()
 				continue
 			}
 		}
-		attempt, cancel := context.WithCancel(ctx)
-		timer := time.AfterFunc(120*time.Second, cancel)
 		request, handoff := prior.wire(r, id, m)
 		if prior == nil {
 			handoff = i > 0 || s.Engine.Handoff(r, id)
@@ -426,6 +512,12 @@ func (s *Server) proxy(w http.ResponseWriter, httpReq *http.Request, r *ir.Reque
 		if !r.Stream {
 			ev.TTFTMS = ms(upstreamStart)
 		}
+		idleBudget := s.StreamIdleTimeout
+		if idleBudget <= 0 {
+			idleBudget = 90 * time.Second
+		}
+		idle := time.AfterFunc(idleBudget, cancel)
+		content := &activeReader{source: reader, timer: idle, timeout: idleBudget}
 		ev.Status = resp.StatusCode
 		source := egress.Wire(m)
 		var u egress.Usage
@@ -448,10 +540,10 @@ func (s *Server) proxy(w http.ResponseWriter, httpReq *http.Request, r *ir.Reque
 			w.Header().Set("Content-Type", ct)
 			w.Header().Set("Cache-Control", "no-cache")
 			w.WriteHeader(resp.StatusCode)
-			u, responseID, e = egress.RelayObserved(w, reader, source, r.Protocol, m.Model, save, func() { ev.TTFTMS = ms(upstreamStart) })
+			u, responseID, e = egress.RelayObserved(w, content, source, r.Protocol, m.Model, save, func() { ev.TTFTMS = ms(upstreamStart) })
 		} else {
 			var data ir.Object
-			e = json.NewDecoder(io.LimitReader(reader, 64<<20)).Decode(&data)
+			e = json.NewDecoder(io.LimitReader(content, 64<<20)).Decode(&data)
 			if e == nil {
 				a := egress.Decode(source, data)
 				u = a.Usage
@@ -485,6 +577,7 @@ func (s *Server) proxy(w http.ResponseWriter, httpReq *http.Request, r *ir.Reque
 				problem(w, 502, "malformed upstream response")
 			}
 		}
+		idle.Stop()
 		resp.Body.Close()
 		cancel()
 		ev.InputTokens = u.Input
@@ -500,6 +593,20 @@ func (s *Server) proxy(w http.ResponseWriter, httpReq *http.Request, r *ir.Reque
 	ev.Status = 502
 	problem(w, 502, "upstream unavailable before first byte")
 }
+
+type activeReader struct {
+	source  io.Reader
+	timer   *time.Timer
+	timeout time.Duration
+}
+
+func (r *activeReader) Read(p []byte) (int, error) {
+	n, err := r.source.Read(p)
+	if n > 0 {
+		r.timer.Reset(r.timeout)
+	}
+	return n, err
+}
 func (s *Server) count(w http.ResponseWriter, ctx context.Context, c *config.Config, r *ir.Request) {
 	// A native count must include the tool schema and chat template. Skip inference classification.
 	copy := *r
@@ -512,7 +619,7 @@ func (s *Server) count(w http.ResponseWriter, ctx context.Context, c *config.Con
 		var resp *http.Response
 		var err error
 		var value int
-		if d.Private {
+		if d.Private || d.Destination == router.Local {
 			if err := s.Client.VerifyLocal(ctx, m); err != nil {
 				continue
 			}
@@ -580,12 +687,19 @@ func Control(ctx context.Context, base, token, path string, v any, dest any) err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
-	cl := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	timeout := 15 * time.Second
+	if path == "/_router/native-turn" {
+		timeout = 45 * time.Second
+	}
+	cl := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, e := cl.Do(req)
 	if e != nil {
 		return e
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusPreconditionFailed {
+		return config.ErrSetupRequired
+	}
 	if resp.StatusCode/100 != 2 {
 		return fmt.Errorf("router control API returned %s", resp.Status)
 	}

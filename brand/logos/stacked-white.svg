@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="598" height="382" viewBox="214 315 598 382" role="img" aria-labelledby="title">
+  <title id="title">Harness Router — Confluence stacked logo</title>
+  <g id="symbol">
+    <path fill="#FFFFFF" d="M282 350H401L491 426H436L387 385H282Z M282 526H392L442 484H497L405 561H282Z M282 439H520L550 421H745L712 460H562L534 477H282Z" />
+    <path fill="#FFFFFF" d="M282 439H394L362 477H282Z" />
+  </g>
+  <g id="wordmark" aria-label="HARNESS ROUTER" transform="translate(249.81 620) scale(1.67)" fill="none" stroke="#FFFFFF" stroke-width="2.45" stroke-linejoin="round" stroke-linecap="square">
+    <path aria-label="H" transform="translate(0)" d="M1 1V23 M15 1V23 M1 12H15" />
+    <path aria-label="A" transform="translate(24)" d="M0 23L7.2 1H9L16 23 M3.2 15H12.8" />
+    <path aria-label="R" transform="translate(48)" d="M1 23V1H9.2C13.5 1 15.4 3.2 15.4 7S13.3 13 9.2 13H1 M8.6 13L16 23" />
+    <path aria-label="N" transform="translate(72)" d="M1 23V1H2L15 23H16V1" />
+    <path aria-label="E" transform="translate(96)" d="M15 1H1V23H15 M1 11.6H12.6" />
+    <path aria-label="S" transform="translate(120)" d="M14.8 5.5C14 2.2 11.8 .7 8 .7C3.9 .7 1.2 2.9 1.2 6.2C1.2 10 4.2 10.9 8.8 12.1C13.3 13.2 15.3 14.6 15.3 18C15.3 21.6 12.6 23.4 8.2 23.4C4 23.4 1.4 21.7 .5 18.1" />
+    <path aria-label="S" transform="translate(144)" d="M14.8 5.5C14 2.2 11.8 .7 8 .7C3.9 .7 1.2 2.9 1.2 6.2C1.2 10 4.2 10.9 8.8 12.1C13.3 13.2 15.3 14.6 15.3 18C15.3 21.6 12.6 23.4 8.2 23.4C4 23.4 1.4 21.7 .5 18.1" />
+    <path aria-label="R" transform="translate(178)" d="M1 23V1H9.2C13.5 1 15.4 3.2 15.4 7S13.3 13 9.2 13H1 M8.6 13L16 23" />
+    <path aria-label="O" transform="translate(202)" d="M8.5 .7C3.6 .7 .9 3.7 .9 8.1V16C.9 20.5 3.6 23.3 8.5 23.3S16 20.5 16 16V8.1C16 3.7 13.3 .7 8.5 .7Z" />
+    <path aria-label="U" transform="translate(226)" d="M1 1V15.7C1 20.8 3.5 23.3 8.5 23.3S16 20.8 16 15.7V1" />
+    <path aria-label="T" transform="translate(250)" d="M0 1H16 M8 1V23" />
+    <path aria-label="E" transform="translate(274)" d="M15 1H1V23H15 M1 11.6H12.6" />
+    <path aria-label="R" transform="translate(298)" d="M1 23V1H9.2C13.5 1 15.4 3.2 15.4 7S13.3 13 9.2 13H1 M8.6 13L16 23" />
+  </g>
+</svg>

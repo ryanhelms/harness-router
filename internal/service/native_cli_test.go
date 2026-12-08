@@ -17,6 +17,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
+	"gopkg.in/yaml.v3"
 	"time"
 )
 
@@ -36,6 +39,15 @@ func TestNativeProfilesSurviveDaemonPortChange(t *testing.T) {
 	}
 	profile := t.TempDir()
 	home := t.TempDir()
+	cfg := config.Defaults()
+	cfg.RoutingMode = "tier_first"
+	raw, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
 	work := t.TempDir()
 	for k, v := range map[string]string{"HOME": profile, "CODEX_HOME": filepath.Join(profile, ".codex"), "PI_CODING_AGENT_DIR": filepath.Join(profile, ".pi", "agent"), "HARNESS_ROUTER_TOKEN": "native-fixture-key", "PI_OFFLINE": "1", "OTEL_SDK_DISABLED": "true", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "COPILOT_OFFLINE": "true", "COPILOT_HOME": filepath.Join(profile, ".copilot"), "CLAUDE_CONFIG_DIR": filepath.Join(profile, ".claude")} {
 		t.Setenv(k, v)

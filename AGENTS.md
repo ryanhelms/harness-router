@@ -5,9 +5,9 @@ The plugin exposes an authenticated loopback inference gateway. The setup recipe
 ## Add a harness
 
 1. Bootstrap the matching binary with `scripts/ensure-binary.sh` or `scripts/ensure-binary.ps1`. Both print its absolute path.
-2. Run the binary's `detect` command and inspect the manifests in `adapters/`. Prefer `run <name> -- [args...]` for a launch-scoped endpoint.
-3. For a new CLI or IDE, determine its wire protocol and base-URL, auth, and model-selection settings. Run `print-env <protocol> --harness <slug> --cwd <directory>` and map its output to those settings. Keep the generated token inside the process environment.
-4. To make the mapping reusable, start from the closest adapter YAML. Verify attach, a request with a tool continuation, doctor, and detach against a temporary harness config before using a live profile.
-5. Open `ui` and select the working directory to inspect the decision. Native launches should continue to use their original provider.
+2. Run `setup` to verify local Ollama Tev1 or remote SubQ Snap for provider-first decisions. Configure a separate local generation model to answer offloaded prompts. Run `detect` to see which harnesses are available. A supported `run <name> -- [args...]` launch installs its native prompt interception.
+3. For a new CLI or IDE, connect its pre-submit event to the [native turn interface](references/native-turn.md). Continue the caller's original turn on `provider`. Consume the submission and show the result on `local` or `block`. Exercise all three outcomes and missing setup in an isolated profile.
+4. For an explicitly tier-first gateway integration, run `print-env <protocol> --harness <slug> --cwd <directory>` and map the result to the client's base URL, auth and model settings. Verify streaming, tool continuations, attach and detach in an isolated profile.
+5. Run `ui` from that working directory to inspect its decisions. Native launches should continue to use their original provider.
 
 For development, `make test` runs race tests and `make bench` runs benchmarks. `make dist` cross-compiles the six releases and packages the self-contained plugin.

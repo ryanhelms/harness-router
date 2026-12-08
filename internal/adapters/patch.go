@@ -267,9 +267,59 @@ func checkState(s attachment) error {
 	}
 	return nil
 }
+
+// Refresh only an owned launcher. A retry after a crash between the two
+// publishes recognizes the new, locally generated wrapper by its checksum.
+func refreshWrapper(home, name, exe string, s *attachment) error {
+	if s.Wrapper != wrapperPath(home, name) {
+		return errors.New("unexpected launcher path in attachment record")
+	}
+	current, err := os.ReadFile(s.Wrapper)
+	if err != nil {
+		return err
+	}
+	desired := wrapperBody(home, exe, name)
+	want, have := digest(desired), digest(current)
+	if have != want {
+		if have != s.WrapperHash {
+			return fmt.Errorf("wrapper changed: %s", s.Wrapper)
+		}
+		if err := config.Atomic(s.Wrapper, desired, 0700); err != nil {
+			return err
+		}
+	}
+	if s.WrapperHash == want {
+		return nil
+	}
+	s.WrapperHash = want
+	state, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return config.Atomic(statePath(home, name), state, 0600)
+}
+
 func attach(m Manifest, home, exe, base string) error {
 	if s, e := readState(home, m.Name); e == nil {
-		return checkState(s)
+		if m.Attach.Wrapper && s.Wrapper != "" {
+			if err := refreshWrapper(home, m.Name, exe, &s); err != nil {
+				return err
+			}
+		}
+		if m.Strategy == "wrapper" && s.Wrapper != "" {
+			// The gateway attachment may still be in use by an explicitly
+			// selected profile. Keep its recovery record and the profile intact.
+			return nil
+		}
+		if e := checkState(s); e != nil {
+			return e
+		}
+		if s.Strategy == m.Strategy {
+			return nil
+		}
+		if e := detach(home, m.Name); e != nil {
+			return e
+		}
 	} else if !os.IsNotExist(e) {
 		return e
 	}

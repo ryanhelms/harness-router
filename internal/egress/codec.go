@@ -54,6 +54,9 @@ func media(b ir.Block) (string, string, string) {
 	return b.Mime, b.Data, b.URL
 }
 func Encode(r *ir.Request, m config.Model, handoff bool) (O, error) {
+	if m.Capability() != config.TextGeneration {
+		return nil, fmt.Errorf("backend does not support text generation")
+	}
 	p := Wire(m)
 	if p == r.Protocol && !handoff {
 		o := clone(r.Raw)

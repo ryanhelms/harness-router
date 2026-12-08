@@ -42,10 +42,15 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS events_timestamp ON events(timestamp);
 CREATE INDEX IF NOT EXISTS events_cwd ON events(cwd);
 CREATE INDEX IF NOT EXISTS events_cwd_key ON events(cwd_key);
+CREATE INDEX IF NOT EXISTS events_workspace_time ON events(cwd_key,timestamp);
 CREATE INDEX IF NOT EXISTS events_repo_root ON events(repo_root);
 CREATE INDEX IF NOT EXISTS events_harness ON events(harness);
 CREATE INDEX IF NOT EXISTS events_tier ON events(tier);
-CREATE INDEX IF NOT EXISTS events_backend ON events(backend);`
+CREATE INDEX IF NOT EXISTS events_backend ON events(backend);
+CREATE TABLE IF NOT EXISTS native_receipts (
+ id TEXT NOT NULL, cwd TEXT NOT NULL, metadata TEXT NOT NULL, observed_at INTEGER NOT NULL,
+ PRIMARY KEY(id,cwd)
+);`
 
 type subscriber struct {
 	filter Filter
@@ -359,28 +364,6 @@ func (s *Store) Events(ctx context.Context, f Filter) ([]Event, error) {
 		return nil
 	})
 	return out, err
-}
-func (s *Store) Paths(ctx context.Context, f Filter) ([]Path, error) {
-	if err := s.ready(); err != nil {
-		return nil, err
-	}
-	where, args := f.where()
-	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT cwd,repo_root FROM events"+where+" ORDER BY cwd,repo_root", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []Path{}
-	for rows.Next() {
-		var p Path
-		if err := rows.Scan(&p.Cwd, &p.RepoRoot); err != nil {
-			return nil, err
-		}
-		if p.Cwd != "" || p.RepoRoot != "" {
-			out = append(out, p)
-		}
-	}
-	return out, rows.Err()
 }
 func (s *Store) Close() error {
 	s.closeOnce.Do(func() {

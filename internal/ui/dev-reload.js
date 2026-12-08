@@ -7,6 +7,19 @@
   var SERVED_REVISION = '__HARNESS_ROUTER_DEV_REVISION__';
   var SENTINEL = '__HARNESS_ROUTER_DEV_' + 'REVISION__'; // split so self-serving this file can't false-match
   var POLL_INTERVAL_MS = 1000;
+  var VIEW_KEY = 'harness-router-view';
+  var VIEW_RE = /^[a-f0-9]{32}$/;
+
+  // The same per-tab view the page redeemed; read fresh each tick so the
+  // client picks it up once the exchange completes and drops it if cleared.
+  function currentView() {
+    try {
+      var v = sessionStorage.getItem(VIEW_KEY);
+      return typeof v === 'string' && VIEW_RE.test(v) ? v : null;
+    } catch (e) {
+      return null;
+    }
+  }
 
   var baseline = SERVED_REVISION === SENTINEL ? null : SERVED_REVISION;
   var inFlight = false;
@@ -26,10 +39,18 @@
       schedule(POLL_INTERVAL_MS);
       return;
     }
+    var view = currentView();
+    if (!view) {
+      // No valid view in this tab: send nothing. Keep the timer alive so a
+      // later sign-in resumes revision checks without a page reload.
+      schedule(POLL_INTERVAL_MS);
+      return;
+    }
     inFlight = true;
     fetch('/_router/dev/revision', {
       cache: 'no-store',
       credentials: 'same-origin',
+      headers: { 'X-Harness-Router-View': view },
     })
       .then(function (res) {
         if (!res.ok) throw new Error('status ' + res.status);
@@ -55,7 +76,8 @@
           if (!proceed) return;
           reloading = true;
           // Plain reload keeps the current URL (path, query, hash — and so
-          // any filter state carried there) and the session cookies.
+          // any filter state carried there) and the session cookies; the view
+          // key survives in this tab's sessionStorage.
           location.reload();
         }
       })

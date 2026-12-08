@@ -6,6 +6,8 @@
 <meta name="description" content="Operator console for the harness router gateway: live request outcomes, upstream latency, cache efficiency and routing decisions per workspace.">
 <title>Harness router console</title>
 <link rel="stylesheet" href="style.css">
+<script src="jobs.js" defer></script>
+<script src="operations.js" defer></script>
 <script src="app.js" defer></script>
 </head>
 <body>
@@ -16,7 +18,10 @@
   <nav class="section-nav" aria-label="Sections">
     <a href="#overview">Overview</a>
     <a href="#h-traces">Traces</a>
-    <a href="/routing.html">Routing rules</a>
+    <a href="#h-workspace-jobs">Image jobs</a>
+    <a href="#h-sessions">Sessions</a>
+    <a href="#h-harnesses">Harnesses</a>
+    <a href="/routing.html">Work types</a>
   </nav>
   <div class="topbar-tools">
     <p class="tz measured" id="tz-note"></p>
@@ -38,6 +43,7 @@
           <label for="f-until">To</label>
           <input id="f-until" name="until" type="datetime-local" step="1">
         </div>
+        <p class="field-error" id="range-error" role="alert"></p>
         <div class="form-actions">
           <button type="button" class="btn btn--primary btn--small" id="range-apply">Apply range</button>
           <button type="button" class="btn btn--small" id="range-close">Cancel</button>
@@ -51,25 +57,24 @@
 
 <div class="shell">
   <aside class="sidebar" id="sidebar">
-    <section class="side-block" aria-labelledby="h-tree">
-      <h2 id="h-tree">Workspaces</h2>
-      <ul role="tree" aria-labelledby="h-tree" id="tree" class="tree"></ul>
-      <p class="empty" id="tree-empty" hidden>No workspaces yet. The first request through the gateway registers its directory here.</p>
-      <div class="side-controls">
-        <label class="check"><input type="checkbox" id="f-exact"> Exact path only</label>
-        <button type="button" class="btn btn--small" id="clear-root" hidden>Clear scope</button>
-      </div>
+    <section class="side-block" aria-labelledby="h-workspace">
+      <h2 id="h-workspace">Workspace</h2>
+      <p class="workspace-name measured is-pending" id="workspace-name">not reported yet</p>
+      <p class="side-note" id="ws-summary-note" hidden>All time in this workspace, whatever the filters</p>
+      <dl class="ws-summary" id="ws-summary" hidden></dl>
     </section>
 
-    <form class="side-block" id="filters" aria-labelledby="h-filters">
+    <form class="side-block" id="filters" aria-labelledby="h-filters" novalidate>
       <h2 id="h-filters">Filters</h2>
       <div class="field">
         <label for="f-harness">Harness</label>
-        <input id="f-harness" name="harness" type="text" autocomplete="off" spellcheck="false">
+        <input id="f-harness" name="harness" type="text" list="opt-harness" autocomplete="off" spellcheck="false">
+        <datalist id="opt-harness"></datalist>
       </div>
       <div class="field">
         <label for="f-tier">Tier</label>
-        <input id="f-tier" name="tier" type="text" autocomplete="off" spellcheck="false">
+        <input id="f-tier" name="tier" type="text" list="opt-tier" autocomplete="off" spellcheck="false">
+        <datalist id="opt-tier"></datalist>
       </div>
       <div class="field">
         <label for="f-stage">Stage</label>
@@ -82,7 +87,9 @@
       </div>
       <div class="field">
         <label for="f-status">Status code</label>
-        <input id="f-status" name="status" type="number" min="100" max="599" inputmode="numeric" placeholder="200">
+        <input id="f-status" name="status" type="text" list="opt-status" inputmode="numeric" maxlength="3" autocomplete="off" aria-describedby="f-status-error">
+        <datalist id="opt-status"></datalist>
+        <p class="field-error" id="f-status-error" role="alert"></p>
       </div>
       <div class="form-actions">
         <button type="submit" class="btn btn--primary">Apply filters</button>
@@ -101,7 +108,10 @@
 
     <div class="pills" id="pills" hidden role="group" aria-label="Active filters"></div>
 
-    <section class="panels readings" id="overview" aria-label="Window summary">
+    <p class="as-of" id="as-of"></p>
+    <p class="visually-hidden" id="stale-live" aria-live="polite"></p>
+
+    <section class="panels readings" id="overview" aria-label="Window summary" aria-busy="true">
       <div class="panel stat">
         <p class="panel-label">Requests</p>
         <p class="stat-value measured is-pending" id="kpi-req">awaiting data</p>
@@ -136,6 +146,20 @@
 
     <p class="dropped measured" id="dropped" hidden></p>
 
+    <section id="workspace-jobs" class="block" aria-labelledby="h-workspace-jobs"><h2 id="h-workspace-jobs">Image jobs</h2><div id="workspace-jobs-list"><p class="empty">Image jobs load once this tab has a signed session.</p></div></section>
+
+    <section id="sessions" class="block" aria-labelledby="h-sessions">
+      <h2 id="h-sessions">Sessions</h2>
+      <p class="block-lede">Run work on the native harnesses in this workspace, one target or several at once. Each target reports its own result.</p>
+      <div id="sessions-root"><p class="empty">Sessions load once this tab has a signed session.</p></div>
+    </section>
+
+    <section id="harnesses" class="block" aria-labelledby="h-harnesses">
+      <h2 id="h-harnesses">Harnesses</h2>
+      <p class="block-lede">What each native harness needs before it can take work here. Installing and signing in run on this machine and ask before they start.</p>
+      <div id="harnesses-root"><p class="empty">Harnesses load once this tab has a signed session.</p></div>
+    </section>
+
     <section class="panels charts-row charts-row--primary" aria-label="Request outcomes and latency over time">
       <div class="panel chart-panel">
         <div class="chart-head">
@@ -163,7 +187,7 @@
       </div>
       <div class="panel chart-panel">
         <h2>By backend</h2>
-        <p class="chart-note">Unrouted rows failed before any backend was selected</p>
+        <p class="chart-note">Unrouted rows failed before any backend was selected; native provider rows were handed off at the routing decision, unobserved past it</p>
         <div id="bk-backend"></div>
       </div>
       <div class="panel chart-panel">
@@ -219,12 +243,12 @@
     <section class="panels charts-row" aria-label="Latency percentile charts">
       <div class="panel chart-panel">
         <h2>Decision latency</h2>
-        <p class="chart-note">p50 and p95 against the decision timeout</p>
+        <p class="chart-note" id="decision-note">p50 and p95 against the decision timeout; every decision counts, provider handoffs included</p>
         <div class="chart" id="chart-decision"></div>
       </div>
       <div class="panel chart-panel">
         <h2>Upstream percentiles</h2>
-        <p class="chart-note">Time to first token and full duration, routed requests only</p>
+        <p class="chart-note">Time to first token and full duration, gateway-observed routed requests only</p>
         <div class="chart" id="chart-upstream"></div>
       </div>
     </section>
@@ -232,10 +256,10 @@
     <section class="panel traces" aria-labelledby="h-traces">
       <div class="traces-head">
         <h2 id="h-traces">Live traces</h2>
-        <p class="traces-note">Newest first; the table shows the latest 200 rows, while readings and charts count every event in the window</p>
+        <p class="traces-note">Newest first, 50 to a page. Readings and charts above count every event in the window, not just this page.</p>
       </div>
       <div class="table-wrap">
-        <table class="trace-table">
+        <table class="trace-table" id="trace-table" aria-labelledby="h-traces">
           <thead>
             <tr>
               <th class="col-expand"><span class="visually-hidden">Details</span></th>
@@ -249,10 +273,19 @@
               <th class="col-num">Duration</th>
             </tr>
           </thead>
+          <tbody id="trace-kept" class="trace-kept" hidden></tbody>
           <tbody id="trace-body"></tbody>
         </table>
       </div>
       <p class="empty" id="traces-empty">Waiting for the first load from the gateway.</p>
+      <nav class="pager" id="pager" aria-label="Trace pages" hidden>
+        <p class="pager-status" id="pager-status"></p>
+        <div class="pager-btns">
+          <button type="button" class="btn btn--small" id="pager-newest">Newest</button>
+          <button type="button" class="btn btn--small" id="pager-newer">Newer</button>
+          <button type="button" class="btn btn--small" id="pager-older">Older</button>
+        </div>
+      </nav>
     </section>
   </main>
 </div>
@@ -260,7 +293,7 @@
 <div class="auth" id="auth" hidden role="alertdialog" aria-modal="true" aria-labelledby="auth-h" aria-describedby="auth-p">
   <div class="auth-panel">
     <h2 id="auth-h">Session needed</h2>
-    <p id="auth-p">The gateway did not accept this session. Run the command below in your terminal to open a fresh, signed link.</p>
+    <p id="auth-p">This tab has no signed session, or the gateway did not accept it. Run the command below in your terminal to open a fresh, signed link.</p>
     <p class="auth-cmd measured">harness-router ui</p>
   </div>
 </div>

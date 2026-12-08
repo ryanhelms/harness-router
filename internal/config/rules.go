@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,9 +10,20 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	maxRules         = 128
+	maxRuleName      = 80
+	maxRuleHarness   = 96
+	maxRuleWorkspace = 4096
+	maxRulePhrases   = 32
+	maxRulePhrase    = 128
+	maxRuleTarget    = 256
+)
+
 // Rule matches all configured selectors. Keywords are alternative literal
 // phrases in the latest human turn. The first enabled matching rule wins.
 type Rule struct {
+	ID        string   `json:"id,omitempty" yaml:"id,omitempty"`
 	Name      string   `json:"name" yaml:"name"`
 	Enabled   bool     `json:"enabled" yaml:"enabled"`
 	Harness   string   `json:"harness" yaml:"harness"`
@@ -25,9 +35,8 @@ type Rule struct {
 	foldedKeywords []string
 }
 
-// PrepareRules resolves workspace aliases and folds keyword phrases before a
-// freshly validated config is published. Keep the configured spelling for the
-// editor. The copied slice never modifies an existing reader's rule metadata.
+// PrepareRules cleans workspace selectors lexically and folds keyword phrases
+// before publication. Keep their configured spelling for the editor.
 func (c *Config) PrepareRules() {
 	c.Rules = slices.Clone(c.Rules)
 	for i := range c.Rules {
@@ -43,25 +52,13 @@ func (c *Config) PrepareRules() {
 	}
 }
 
-// CanonicalRuleWorkspace resolves workspace aliases through existing ancestors
-// and preserves any descendant directories that do not exist yet.
+// CanonicalRuleWorkspace cleans a selector without accessing the filesystem.
+// Ingress supplies the trusted canonical working directory for comparison.
 func CanonicalRuleWorkspace(workspace string) string {
 	if workspace == "" {
 		return ""
 	}
-	clean := filepath.Clean(workspace)
-	// The named workspace may be created later under an existing symlink.
-	// Canonicalize its longest existing ancestor once on save or reload.
-	for dir := clean; ; dir = filepath.Dir(dir) {
-		resolved, err := filepath.EvalSymlinks(dir)
-		if err == nil {
-			suffix, _ := filepath.Rel(dir, clean)
-			return filepath.Join(resolved, suffix)
-		}
-		if !os.IsNotExist(err) || dir == filepath.Dir(dir) {
-			return clean
-		}
-	}
+	return filepath.Clean(workspace)
 }
 
 // foldLiteral uses Unicode simple case folding, including equivalences such
@@ -125,11 +122,17 @@ func ruleText(value string, maxBytes int) bool {
 }
 
 func (c *Config) validateRules() error {
-	if len(c.Rules) > 128 {
+	if len(c.Rules) > maxRules {
 		return errors.New("rules must contain at most 128 entries")
 	}
+	ids := map[string]bool{}
 	for i, rule := range c.Rules {
-		if !ruleText(rule.Name, 80) {
+		id := ruleID(rule)
+		if !workTypeID.MatchString(id) || ids[id] {
+			return fmt.Errorf("rule %d has an invalid or duplicate ID", i+1)
+		}
+		ids[id] = true
+		if !ruleText(rule.Name, maxRuleName) {
 			return fmt.Errorf("rule %d requires a trimmed name of 1–80 bytes without control characters", i+1)
 		}
 		for _, earlier := range c.Rules[:i] {
@@ -137,25 +140,31 @@ func (c *Config) validateRules() error {
 				return fmt.Errorf("duplicate rule name %q", rule.Name)
 			}
 		}
-		if rule.Harness != "" && !ruleText(rule.Harness, 96) {
+		if rule.Harness != "" && !ruleText(rule.Harness, maxRuleHarness) {
 			return fmt.Errorf("rule %q has an invalid harness selector", rule.Name)
 		}
-		if rule.Workspace != "" && (!ruleText(rule.Workspace, 4096) || !filepath.IsAbs(rule.Workspace)) {
+		if rule.Workspace != "" && (!ruleText(rule.Workspace, maxRuleWorkspace) || !filepath.IsAbs(rule.Workspace)) {
 			return fmt.Errorf("rule %q workspace must be an absolute path of at most 4096 bytes", rule.Name)
 		}
-		if len(rule.Keywords) > 32 {
+		if len(rule.Keywords) > maxRulePhrases {
 			return fmt.Errorf("rule %q allows at most 32 keyword phrases", rule.Name)
 		}
 		for _, phrase := range rule.Keywords {
-			if !ruleText(phrase, 128) {
+			if !ruleText(phrase, maxRulePhrase) {
 				return fmt.Errorf("rule %q requires trimmed keyword phrases of 1–128 bytes without control characters", rule.Name)
 			}
 		}
 		if rule.Workspace == "" && rule.Harness == "" && len(rule.Keywords) == 0 {
 			return fmt.Errorf("rule %q requires a harness, workspace or keyword selector", rule.Name)
 		}
-		if !ruleText(rule.Target, 256) || (len(c.Tiers[rule.Target]) == 0 && c.Models[rule.Target].Model == "") {
-			return fmt.Errorf("rule %q target must name a configured model or nonempty tier", rule.Name)
+		if m, ok := c.Models[rule.Target]; ok && m.Capability() != TextGeneration {
+			return fmt.Errorf("rule %q cannot target a decision-only model or an image backend directly", rule.Name)
+		}
+		if w := c.WorkType(rule.Target); c.TierFirst() && w != nil && w.Capability != TextGeneration {
+			return fmt.Errorf("tier_first work rule %q requires text generation", rule.Name)
+		}
+		if !ruleText(rule.Target, maxRuleTarget) || (len(c.Tiers[rule.Target]) == 0 && c.Models[rule.Target].Model == "" && c.WorkType(rule.Target) == nil) {
+			return fmt.Errorf("rule %q target must name a text generation model, nonempty tier or compatible work type", rule.Name)
 		}
 	}
 	return nil

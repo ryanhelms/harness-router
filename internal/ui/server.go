@@ -11,12 +11,17 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/media"
+	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/router"
 	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
 )
 
@@ -29,27 +34,35 @@ const (
 	sessionLifetime = 8 * time.Hour
 )
 
-type credentials struct {
-	mu       sync.Mutex
-	tickets  map[[32]byte]time.Time
-	sessions map[[32]byte]time.Time
+// A ticket and the session redeemed from it have one immutable workspace.
+type session struct {
+	Workspace string
+	identity  os.FileInfo
+	Expires   time.Time
+	viewHash  [sha256.Size]byte
 }
 
-func token() (string, error) {
-	var data [32]byte
-	if _, err := rand.Read(data[:]); err != nil {
+type credentials struct {
+	mu       sync.Mutex
+	tickets  map[[32]byte]session
+	sessions map[[32]byte]session
+}
+
+func token(size int) (string, error) {
+	data := make([]byte, size)
+	if _, err := rand.Read(data); err != nil {
 		return "", err
 	}
-	return hex.EncodeToString(data[:]), nil
+	return hex.EncodeToString(data), nil
 }
-func prune(entries map[[32]byte]time.Time, now time.Time) {
-	for key, expiry := range entries {
-		if !expiry.After(now) {
+func prune(entries map[[32]byte]session, now time.Time) {
+	for key, entry := range entries {
+		if !entry.Expires.After(now) {
 			delete(entries, key)
 		}
 	}
 }
-func (c *credentials) mint() (string, error) {
+func (c *credentials) mint(workspace string) (string, error) {
 	now := time.Now()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -57,63 +70,94 @@ func (c *credentials) mint() (string, error) {
 	if len(c.tickets) >= 256 {
 		return "", errors.New("too many pending UI tickets")
 	}
-	t, err := token()
+	identity, err := os.Stat(workspace)
+	if err != nil {
+		return "", ErrInvalidWorkspace
+	}
+	t, err := token(32)
 	if err == nil {
-		c.tickets[sha256.Sum256([]byte(t))] = now.Add(ticketLifetime)
+		c.tickets[sha256.Sum256([]byte(t))] = session{Workspace: workspace, identity: identity, Expires: now.Add(ticketLifetime)}
 	}
 	return t, err
 }
-func (c *credentials) exchange(ticket string) (string, bool) {
+func (c *credentials) exchange(ticket string) (cookie, view string, ok bool) {
 	if len(ticket) != 64 {
-		return "", false
+		return "", "", false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
 	k := sha256.Sum256([]byte(ticket))
-	expiry, ok := c.tickets[k]
+	entry, found := c.tickets[k]
 	delete(c.tickets, k)
-	if !ok || !expiry.After(now) {
-		return "", false
+	if !found || !entry.Expires.After(now) {
+		return "", "", false
 	}
 	prune(c.sessions, now)
 	if len(c.sessions) >= 256 {
-		return "", false
+		return "", "", false
 	}
-	s, err := token()
+	cookie, err := token(32)
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
-	c.sessions[sha256.Sum256([]byte(s))] = now.Add(sessionLifetime)
-	return s, true
+	view, err = token(16)
+	if err != nil {
+		return "", "", false
+	}
+	entry.Expires = now.Add(sessionLifetime)
+	entry.viewHash = sha256.Sum256([]byte(view))
+	c.sessions[sha256.Sum256([]byte(cookie))] = entry
+	return cookie, view, true
 }
-func (c *credentials) session(r *http.Request) (time.Time, bool) {
-	s, err := r.Cookie(cookieName)
-	if err != nil || len(s.Value) != 64 {
-		return time.Time{}, false
+
+// Cookies are shared across tabs and ports on a hostname. Use only a digest
+// of the tab's independent selector in the name sent with those cookies.
+func viewCookieName(digest [sha256.Size]byte) string {
+	return cookieName + "_" + hex.EncodeToString(digest[:])
+}
+
+func (c *credentials) session(r *http.Request) (session, bool) {
+	views := r.Header.Values("X-Harness-Router-View")
+	if r.URL.Path == "/api/events/stream" {
+		views = append(views, r.URL.Query()["view"]...)
+	}
+	if len(views) != 1 || len(views[0]) != 32 {
+		return session{}, false
+	}
+	viewHash := sha256.Sum256([]byte(views[0]))
+	cookie, err := r.Cookie(viewCookieName(viewHash))
+	if err != nil || len(cookie.Value) != 64 {
+		return session{}, false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	k := sha256.Sum256([]byte(s.Value))
-	expiry, ok := c.sessions[k]
-	if ok && !expiry.After(time.Now()) {
-		delete(c.sessions, k)
+	key := sha256.Sum256([]byte(cookie.Value))
+	entry, ok := c.sessions[key]
+	if ok && !entry.Expires.After(time.Now()) {
+		delete(c.sessions, key)
 		ok = false
 	}
-	return expiry, ok
+	if !ok || entry.viewHash != viewHash {
+		return session{}, false
+	}
+	return entry, true
 }
 
 type Server struct {
-	routing   *config.Store
-	home      string
-	devRoot   string
-	store     *telemetry.Store
-	timeoutMS func() int
-	auth      credentials
+	engine     *router.Engine
+	media      *media.Manager
+	receiptKey []byte
+	routing    *config.Store
+	home       string
+	devRoot    string
+	store      *telemetry.Store
+	timeoutMS  func() int
+	auth       credentials
 }
 
 func New(store *telemetry.Store, timeoutMS func() int) *Server {
-	return &Server{store: store, timeoutMS: timeoutMS, auth: credentials{tickets: make(map[[32]byte]time.Time), sessions: make(map[[32]byte]time.Time)}}
+	return &Server{store: store, timeoutMS: timeoutMS, auth: credentials{tickets: make(map[[32]byte]session), sessions: make(map[[32]byte]session)}}
 }
 
 // WithRouting connects the dashboard editor to the live ingress configuration.
@@ -122,24 +166,49 @@ func (s *Server) WithRouting(store *config.Store, home string) *Server {
 	return s
 }
 
+// WithExecution shares the daemon's model availability and its workspace-scoped image queue.
+func (s *Server) WithExecution(engine *router.Engine, queue *media.Manager, token string) *Server {
+	s.engine, s.media = engine, queue
+	if token != "" {
+		digest := sha256.Sum256([]byte("harness-router/job-receipt/v1\x00" + token))
+		s.receiptKey = digest[:]
+	}
+	return s
+}
+
 // Handles identifies dashboard endpoints before the proxy's bearer-token check.
 func Handles(p string) bool {
 	switch p {
-	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/_router/ui/exchange", "/_router/dev/revision":
+	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/jobs.js", "/operations.js", "/job.html", "/_router/ui/exchange", "/_router/dev/revision":
 		return true
 	}
 	return strings.HasPrefix(p, "/api/")
 }
 
-func (s *Server) MintTicket() (string, error) { return s.auth.mint() }
+var ErrInvalidWorkspace = errors.New("cwd must be an existing absolute directory")
+
+func (s *Server) MintTicket(cwd string) (string, error) {
+	if !filepath.IsAbs(cwd) {
+		return "", ErrInvalidWorkspace
+	}
+	canonical, err := filepath.EvalSymlinks(filepath.Clean(cwd))
+	if err != nil {
+		return "", ErrInvalidWorkspace
+	}
+	fi, err := os.Stat(canonical)
+	if err != nil || !fi.IsDir() {
+		return "", ErrInvalidWorkspace
+	}
+	return s.auth.mint(canonical)
+}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
 	switch r.URL.Path {
-	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css":
+	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/jobs.js", "/operations.js", "/job.html":
 		// This public login shell exchanges the fragment ticket before loading
 		// any directory, backend name or decision. It contains no user data.
 		if !method(w, r, http.MethodGet, http.MethodHead) {
@@ -184,11 +253,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.exchange(w, r)
 	case "/api/routing", "/api/routing/preview":
 		s.serveRouting(w, r)
+	case "/api/work-types", "/api/work-types/try":
+		s.serveWorkTypes(w, r)
+	case "/api/operations":
+		s.serveOperation(w, r)
+	case "/api/decision-settings":
+		s.serveDecisionSettings(w, r)
 	case "/api/paths", "/api/metrics", "/api/events/stream":
 		if !method(w, r, http.MethodGet) {
 			return
 		}
-		expiry, ok := s.auth.session(r)
+		session, ok := s.auth.session(r)
 		if !ok {
 			http.Error(w, "Open the dashboard with harness-router ui", http.StatusUnauthorized)
 			return
@@ -198,20 +273,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		if f.Root != "" && f.Root != session.Workspace {
+			http.Error(w, "Workspace is outside this view", http.StatusForbidden)
+			return
+		}
+		f.Root, f.Exact = session.Workspace, true
 		switch r.URL.Path {
 		case "/api/paths":
-			paths, err := s.store.Paths(r.Context(), f)
-			if err != nil {
-				http.Error(w, "Could not read paths", http.StatusServiceUnavailable)
-				return
-			}
-			writeJSON(w, map[string]any{"paths": paths})
+			writeJSON(w, map[string]any{"workspace": session.Workspace, "paths": []telemetry.Path{{Cwd: session.Workspace}}})
 		case "/api/metrics":
 			s.metrics(w, r, f)
 		case "/api/events/stream":
-			s.stream(w, r, f, expiry)
+			s.stream(w, r, f, session.Expires)
 		}
+
 	default:
+		if r.URL.Path == "/api/jobs" || strings.HasPrefix(r.URL.Path, "/api/jobs/") {
+			s.serveJobs(w, r)
+			return
+		}
 		http.NotFound(w, r)
 	}
 }
@@ -220,38 +300,27 @@ func (s *Server) metrics(w http.ResponseWriter, r *http.Request, f telemetry.Fil
 	if s.timeoutMS != nil {
 		timeout = s.timeoutMS()
 	}
-	w.Header().Set("Content-Type", "application/json")
-	first := true
-	begin := func() error {
-		_, err := fmt.Fprintf(w, `{"decision_timeout_ms":%d,"dropped":%d,"events":[`, timeout, s.store.Dropped())
-		return err
-	}
-	err := s.store.Walk(r.Context(), f, func(row json.RawMessage) error {
-		if first {
-			first = false
-			if err := begin(); err != nil {
-				return err
-			}
-		} else if _, err := io.WriteString(w, ","); err != nil {
-			return err
+	limit := 50
+	if value := r.URL.Query().Get("limit"); value != "" {
+		var err error
+		limit, err = strconv.Atoi(value)
+		if err != nil || limit < 1 || limit > 250 {
+			apiError(w, 400, "Trace limit must be 1 to 250")
+			return
 		}
-		_, err := w.Write(row)
-		return err
-	})
+	}
+	page, err := s.store.Page(r.Context(), f, r.URL.Query().Get("after"), limit)
 	if err != nil {
-		if first {
-			http.Error(w, "Could not read metrics", http.StatusServiceUnavailable)
-			return
-		}
-		// The headers have been sent; let fetch reject the incomplete snapshot.
-		panic(http.ErrAbortHandler)
+		apiError(w, 400, "Could not read the requested trace page")
+		return
 	}
-	if first {
-		if err := begin(); err != nil {
-			return
-		}
+	summary, err := s.store.Summary(r.Context(), f)
+	if err != nil {
+		apiError(w, 503, "Could not read workspace statistics")
+		return
 	}
-	io.WriteString(w, "]}")
+	writeJSON(w, map[string]any{"decision_timeout_ms": timeout, "summary": summary, "events": page.Events, "next": page.Next})
+
 }
 func method(w http.ResponseWriter, r *http.Request, methods ...string) bool {
 	for _, m := range methods {
@@ -288,13 +357,13 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid ticket request", http.StatusBadRequest)
 		return
 	}
-	session, ok := s.auth.exchange(req.Ticket)
+	cookie, view, ok := s.auth.exchange(req.Ticket)
 	if !ok {
 		http.Error(w, "Ticket expired or unavailable", http.StatusUnauthorized)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: session, HttpOnly: true, Secure: r.TLS != nil, Path: "/", SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds())})
-	writeJSON(w, map[string]bool{"ok": true})
+	http.SetCookie(w, &http.Cookie{Name: viewCookieName(sha256.Sum256([]byte(view))), Value: cookie, HttpOnly: true, Secure: r.TLS != nil, Path: "/", SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLifetime.Seconds())})
+	writeJSON(w, map[string]any{"ok": true, "view": view})
 }
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, f telemetry.Filter, expires time.Time) {
 	ch, unsubscribe := s.store.Subscribe(f)
@@ -328,6 +397,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, f telemetry.Filt
 			if !ok {
 				return
 			}
+			if e.Cwd != f.Root {
+				continue
+			}
+			e.RepoRoot = ""
 			b, err := json.Marshal(e)
 			if err != nil {
 				return

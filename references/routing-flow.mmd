@@ -1,0 +1,25 @@
+flowchart TD
+    setup["Select and verify a System One decision model"]
+    halt["Setup required"]
+    hook["Read the latest prompt, privacy constraints and exact workspace"]
+    scope["Apply global work types and this workspace’s overrides"]
+    eligible{"Enabled work type with a compatible local candidate?<br/>An explicit rule can narrow the candidate list"}
+    vote{"Does a work type qualify?<br/>Score work types and model preferences together"}
+    pick["Choose highest qualifying preference, then configured order"]
+    private{"Private turn?"}
+    provider["Continue in the same harness with its selected provider and login"]
+    block["Block the turn"]
+    capability{"Output capability"}
+    answer["Display local standalone text"]
+    job["Enqueue image job and show its receipt"]
+    png["Write a PNG in the workspace and display it in Image jobs"]
+    setup -->|Unverified| halt
+    setup -->|Verified| hook --> scope --> eligible
+    eligible -->|No| private
+    eligible -->|Yes| vote
+    vote -->|Low confidence, refusal or timeout| private
+    vote -->|Approved| pick --> capability
+    private -->|No| provider
+    private -->|Yes| block
+    capability -->|Text| answer
+    capability -->|Image| job --> png
