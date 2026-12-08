@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ingress"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/service"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/ingress"
+	"github.com/ryanhelms/harness-router/internal/service"
 )
 
 type activation = config.Activation

@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 
 const frameA = "data: {\"choices\":[{\"delta\":{\"content\":\"first\"}}]}\n\n"

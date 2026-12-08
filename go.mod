@@ -1,4 +1,4 @@
-module github.com/ryanhelms/marketplace/plugins/harness-router
+module github.com/ryanhelms/harness-router
 
 go 1.23.0
 

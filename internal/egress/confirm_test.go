@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/ir"
 )
 
 // Intercept the actual public request URL before any network connection.

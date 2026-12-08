@@ -9,10 +9,10 @@ import (
 	"os"
 	"path/filepath"
 
-	bundle "github.com/ryanhelms/marketplace/plugins/harness-router"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/egress"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/router"
+	bundle "github.com/ryanhelms/harness-router"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/egress"
+	"github.com/ryanhelms/harness-router/internal/router"
 )
 
 func runEvaluation(ctx context.Context, home string, args []string) error {

@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/config"
 	"gopkg.in/yaml.v3"
 )
 

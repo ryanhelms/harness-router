@@ -19,10 +19,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/harnesses"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/sessions"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/harnesses"
+	"github.com/ryanhelms/harness-router/internal/sessions"
+	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"gopkg.in/yaml.v3"
 )
 

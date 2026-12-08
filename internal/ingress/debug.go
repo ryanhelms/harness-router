@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/config"
 	"os"
 	"path/filepath"
 	"time"

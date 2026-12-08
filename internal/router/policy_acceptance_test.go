@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/config"
 )
 
 func TestWorkerPreviewRegistryAndOutputIntent(t *testing.T) {

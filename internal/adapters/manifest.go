@@ -13,7 +13,7 @@ import (
 	"sort"
 	"strings"
 
-	bundled "github.com/ryanhelms/marketplace/plugins/harness-router/adapters"
+	bundled "github.com/ryanhelms/harness-router/adapters"
 	"gopkg.in/yaml.v3"
 )
 

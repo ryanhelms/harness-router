@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
+	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 
 func testDashboard(t *testing.T) (*Server, *telemetry.Store, *httptest.Server, *http.Client) {

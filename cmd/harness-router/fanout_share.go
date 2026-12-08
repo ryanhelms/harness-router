@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/operation"
+	"github.com/ryanhelms/harness-router/internal/operation"
 )
 
 // Pin the independently packaged CLI and its dependency-free runtime. A global operator

@@ -13,14 +13,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/config"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/harnesses"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/ir"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/media"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/operation"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/router"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/sessions"
-	"github.com/ryanhelms/marketplace/plugins/harness-router/internal/telemetry"
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/harnesses"
+	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/operation"
+	"github.com/ryanhelms/harness-router/internal/router"
+	"github.com/ryanhelms/harness-router/internal/sessions"
+	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 
 type managedState struct {

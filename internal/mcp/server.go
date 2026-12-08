@@ -13,7 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	bundle "github.com/ryanhelms/marketplace/plugins/harness-router"
+	bundle "github.com/ryanhelms/harness-router"
 )
 
 const (
