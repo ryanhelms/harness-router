@@ -1,6 +1,6 @@
 {
   "name": "harness-router",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "private": true,
   "description": "Route models by workspace, supervise native coding sessions, and stream Claude Code, Codex, and Gemini fan-outs.",
   "keywords": [
@@ -25,14 +25,8 @@
     "adapters",
     "vendor",
     "bin",
-    "cmd",
-    "internal",
-    "go.mod",
-    "go.sum",
-    "*.go",
     "AGENTS.md",
     "CLAUDE.md",
-    "Makefile",
     "README.md",
     "hooks"
   ]

@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Release URL names this tag
+        run: test "$(cat vendor/release-url.txt)" = "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+      - name: Build release
+        run: make dist BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+      # Publish only bytes that match the pins committed for this tag.
+      - name: Pins match the commit
+        run: git diff --exit-code -- vendor/checksums.json .mcp.json
+      - name: Check archives
+        run: make check-release
+      - name: Publish
+        run: |
+          gh release create "$TAG" --title "Harness Router ${TAG#v}" --notes "Harness Router ${TAG#v}" \
+            dist/release/harness-router-* dist/release/checksums.json \
+            dist/harness-router-bundle.tar.gz dist/harness-router-thin.tar.gz
