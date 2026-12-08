@@ -24,8 +24,8 @@ import (
 
 // Pin the independently packaged CLI and its dependency-free runtime. A global operator
 // binding can select a newer approved installation without changing the router binary.
-const bundledBusVersion = "0.2.0"
-const bundledBusHash = "629df0e1d222e9b74ed2474efb3756dcef00d02000ce55e2c86d48d18b902ac5"
+const bundledBusVersion = "0.5.0"
+const bundledBusHash = "a3fb405ca15c9100cd81bd89e34569cf8fe982560107df3c4f0b3b4effac265f"
 
 var (
 	busRoomName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,79}$`)
