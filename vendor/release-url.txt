@@ -1,1 +1,1 @@
-https://github.com/ryanhelms/marketplace/releases/download/harness-router-0.1.2
+https://github.com/ryanhelms/harness-router/releases/download/v0.2.0

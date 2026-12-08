@@ -10,9 +10,14 @@ The marketplace plugin and the thin archive both use the versioned GitHub releas
 
 To publish a new version:
 
-1. Update `vendor/release-url.txt` to the new release tag and run `make dist`. Commit the URL, generated checksums and generated `.mcp.json` together. The MCP manifest embeds the platform pins and the stdio launcher from `scripts/mcp-launch.cjs` so that both harnesses can launch in the project directory.
-2. Tag that commit and upload the six named binaries and `checksums.json` from `dist/release/`, plus both plugin archives from `dist/`, to the tagged release.
-3. For a third-party marketplace, extract `dist/harness-router-thin.tar.gz` into the plugin directory and point the catalog at it. To use your own HTTPS mirror, supply `BASE_URL` when running `make thin` or set `HARNESS_ROUTER_RELEASE_BASE_URL` during installation. Every mirror must serve the bytes pinned in the wrapper.
+1. Set the version in `package.json`, `.claude-plugin/plugin.json` and `.codex-plugin/plugin.json`. Point `vendor/release-url.txt` at `https://github.com/ryanhelms/harness-router/releases/download/v<version>`.
+2. Run `make dist` with the Go toolchain named in `go.mod`. Commit the URL, the regenerated `vendor/checksums.json` and the regenerated `.mcp.json` together. The MCP manifest embeds the platform pins and the stdio launcher from `scripts/mcp-launch.cjs` so that both harnesses can launch in the project directory.
+3. Change nothing under `adapters`, `assets`, `cmd`, `internal`, `references`, `scripts` or `skills`, or in `bundle.go`, `go.mod`, `go.sum` or `package.json`, before tagging. These files feed the binaries and the pins.
+4. Push a `v<version>` tag on that commit. The release workflow rebuilds, fails if its pins differ from the committed ones, and publishes the six binaries, `checksums.json` and both archives.
+5. If the workflow's rebuild differs, upload the six binaries and `checksums.json` from your `dist/release/` and both archives from `dist/` to the release by hand.
+6. For a third-party marketplace, extract `dist/harness-router-thin.tar.gz` into the plugin directory and point the catalog at it. To use your own HTTPS mirror, supply `BASE_URL` when running `make thin` or set `HARNESS_ROUTER_RELEASE_BASE_URL` during installation. Every mirror must serve the bytes pinned in the wrapper.
+
+Releases up to `harness-router-0.1.2` stay in `ryanhelms/marketplace`; installs pinned to them keep working.
 
 ## Pinned source submodule
 
