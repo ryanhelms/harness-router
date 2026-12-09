@@ -1,12 +1,17 @@
 package telemetry
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"path"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Event contains the metadata displayed by the dashboard. Request and response
@@ -47,6 +52,9 @@ type Event struct {
 	DecisionFallback bool      `json:"decision_fallback"`
 	PrivacyBlocked   bool      `json:"privacy_blocked"`
 	Protocol         string    `json:"protocol"`
+
+	Extensions        map[string]json.RawMessage `json:"extensions,omitempty"`
+	DroppedExtensions []string                   `json:"dropped_extensions,omitempty"`
 }
 
 // Optional measurements stay absent when a native harness did not report them.
@@ -177,4 +185,47 @@ func (f Filter) where() (string, []any) {
 		return "", args
 	}
 	return " WHERE " + strings.Join(terms, " AND "), args
+}
+
+// MaxExtensionBytes caps one compacted extension value.
+const MaxExtensionBytes = 4 << 10
+
+var extensionKey = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+// SanitizeExtensions returns a new map holding only entries with a valid
+// namespace key and a valid JSON value of at most MaxExtensionBytes once
+// compacted, plus one reason per dropped entry. The input is never modified.
+// A rejected key may hold arbitrary text, so its reason never repeats it.
+func SanitizeExtensions(in map[string]json.RawMessage) (map[string]json.RawMessage, []string) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var out map[string]json.RawMessage
+	var reasons []string
+	for _, k := range keys {
+		if !extensionKey.MatchString(k) {
+			reasons = append(reasons, "invalid extension key")
+			continue
+		}
+		var buf bytes.Buffer
+		// json.Marshal would silently rewrite invalid UTF-8, so reject it.
+		if err := json.Compact(&buf, in[k]); err != nil || buf.Len() == 0 || !utf8.Valid(buf.Bytes()) {
+			reasons = append(reasons, k+": invalid JSON")
+			continue
+		}
+		if buf.Len() > MaxExtensionBytes {
+			reasons = append(reasons, k+": exceeds "+strconv.Itoa(MaxExtensionBytes)+" bytes")
+			continue
+		}
+		if out == nil {
+			out = make(map[string]json.RawMessage, len(keys))
+		}
+		out[k] = json.RawMessage(buf.Bytes())
+	}
+	return out, reasons
 }

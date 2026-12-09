@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -166,6 +167,13 @@ func (s *Store) ready() error {
 func (s *Store) Record(e Event) bool {
 	if e.Timestamp.IsZero() {
 		e.Timestamp = time.Now().UTC()
+	}
+	// Sanitize before batching: one invalid value would otherwise fail
+	// json.Marshal in persist and lose every event in its batch.
+	if len(e.Extensions) > 0 {
+		var dropped []string
+		e.Extensions, dropped = SanitizeExtensions(e.Extensions)
+		e.DroppedExtensions = append(slices.Clip(e.DroppedExtensions), dropped...)
 	}
 	s.queueMu.RLock()
 	defer s.queueMu.RUnlock()

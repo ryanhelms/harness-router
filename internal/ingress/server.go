@@ -16,6 +16,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"github.com/ryanhelms/harness-router/internal/ui"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -33,7 +34,7 @@ type Workspace struct {
 	Repo string `json:"repo_root"`
 }
 type Server struct {
-	receipts handoffs
+	receipts     handoffs
 	managed      managedState
 	DashboardURL string
 	// Zero selects the defaults. Tests and embedded runtimes can supply tighter deadlines.
@@ -306,7 +307,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/_router/native-complete":
-		s.nativeComplete(w,r)
+		s.nativeComplete(w, r)
 	case "/_router/operate":
 		s.managedOperation(w, r)
 	case "/_router/native-turn":
@@ -410,11 +411,17 @@ func (s *Server) proxy(w http.ResponseWriter, httpReq *http.Request, r *ir.Reque
 }
 
 func decisionEvent(r *ir.Request, d router.Decision, started time.Time) telemetry.Event {
+	// Private decisions record no extensions until Plan C defines what
+	// plugins may record for them. Record sanitizes the copy.
+	var ext map[string]json.RawMessage
+	if !d.Private && d.Tier != "private" && len(d.Extensions) > 0 {
+		ext = maps.Clone(d.Extensions)
+	}
 	return telemetry.Event{
 		Timestamp: started.UTC(), Cwd: r.Cwd, RepoRoot: r.Repo, Harness: r.Harness, Destination: d.Destination,
 		Stage: d.Stage, Tier: d.Tier, Confidence: d.Confidence, Reason: d.MetadataReason(),
 		WorkType: d.WorkType, SelectedModel: d.SelectedCandidate, MatchedRule: d.MatchedRule, DecisionBackend: d.DecisionBackend, DecisionMS: d.DecisionMS,
-		DecisionFallback: d.Fallback, Protocol: r.Protocol,
+		DecisionFallback: d.Fallback, Protocol: r.Protocol, Extensions: ext,
 	}
 }
 
