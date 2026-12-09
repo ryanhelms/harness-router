@@ -401,8 +401,10 @@ func TestSetupPublishPolicyFailureRestoresPriorReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	priorInfo, err := os.Stat(receipt)
-	if err != nil {
+	// Age the receipt so any rewrite shows as a new mtime. Inode numbers can be
+	// reused at once on Linux, so file identity cannot prove a rewrite.
+	aged := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err = os.Chtimes(receipt, aged, aged); err != nil {
 		t.Fatal(err)
 	}
 	readOnlyPolicyDir(t, home)
@@ -419,7 +421,7 @@ func TestSetupPublishPolicyFailureRestoresPriorReceipt(t *testing.T) {
 		t.Fatal("failed publish did not restore the prior receipt", err)
 	}
 	// The bridge receipt was written before the policy, then rolled back.
-	if afterInfo, err := os.Stat(receipt); err != nil || os.SameFile(priorInfo, afterInfo) {
+	if afterInfo, err := os.Stat(receipt); err != nil || afterInfo.ModTime().Equal(aged) {
 		t.Fatal("receipt was not rewritten before the policy write", err)
 	}
 	if err = s.Reload(home); err != nil || !s.Load().SetupVerified() {
