@@ -2,14 +2,13 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -89,6 +88,13 @@ func routingSnapshot(raw []byte, c *Config, workspace string, viewer ...string) 
 	return snap
 }
 
+// readPolicy reads the stored policy through the store's backend. A missing
+// policy gives an error for which os.IsNotExist holds.
+func (s *Store) readPolicy(home string) ([]byte, error) {
+	doc, err := s.Backend(home).Read(context.Background(), PolicyKey)
+	return doc.Raw, err
+}
+
 func (s *Store) Routing(home string) (RoutingSnapshot, error) {
 	return s.RoutingFor(home, "")
 }
@@ -99,7 +105,7 @@ func (s *Store) RoutingFor(home, workspace string, viewer ...string) (RoutingSna
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	b, err := s.readPolicy(home)
 	if err != nil {
 		return RoutingSnapshot{}, err
 	}
@@ -166,7 +172,7 @@ func (s *Store) PreviewRoutingFor(home, workspace string, draft RoutingSettings,
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	b, err := s.readPolicy(home)
 	if err != nil {
 		return nil, err
 	}
@@ -238,15 +244,15 @@ func (s *Store) writeRouting(home, workspace, expected string, update func(*Conf
 	}
 	// Setup can also publish from a standalone CLI process. Share its lock
 	// so a rule save cannot replace a policy that just passed verification.
-	tx, err := beginSetup(home)
+	tx, err := s.Backend(home).Begin(context.Background(), PolicyKey)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer tx.lock.Close()
+	defer tx.Close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw := tx.raw
-	if tx.fresh || revision(raw) != expected {
+	raw := tx.Raw()
+	if tx.Fresh() || revision(raw) != expected {
 		return nil, nil, ErrRoutingConflict
 	}
 	base, err := s.decodeEditorConfig(raw)
@@ -282,9 +288,9 @@ func (s *Store) writeRouting(home, workspace, expected string, update func(*Conf
 		}
 	}
 	if bytes.Equal(raw, encoded) {
-		err = tx.unchanged()
+		err = tx.Check()
 	} else {
-		err = atomicChecked(tx.target, encoded, 0600, tx.unchanged)
+		err = tx.Commit(context.Background(), encoded)
 	}
 	if err != nil {
 		return nil, nil, err

@@ -136,26 +136,17 @@ func CheckSetupReceipt(home string, c *Config) error {
 type setupTransaction struct {
 	Tx
 	home string
-
-	// Read-only view for the editors until plan-b phase 5 moves them onto Tx:
-	// the document as Begin read it, the Tx as the lock, the file the Tx
-	// writes. Setup itself uses only the Tx.
-	raw    []byte
-	fresh  bool
-	lock   io.Closer
-	target string
 }
 
-func beginSetup(home string) (*setupTransaction, error) {
-	tx, err := FileBackend(home).Begin(context.Background(), PolicyKey)
+// beginSetup opens a setup transaction on b. The receipt stays under home
+// whatever the backend.
+func beginSetup(b Backend, home string) (*setupTransaction, error) {
+	tx, err := b.Begin(context.Background(), PolicyKey)
 	if err != nil {
 		return nil, err
 	}
-	return &setupTransaction{Tx: tx, home: home, raw: tx.Raw(), fresh: tx.Fresh(), lock: tx, target: tx.(*fileTx).target}, nil
+	return &setupTransaction{Tx: tx, home: home}, nil
 }
-
-// unchanged is Tx.Check, kept for the editors until plan-b phase 5.
-func (t *setupTransaction) unchanged() error { return t.Check() }
 
 func (t *setupTransaction) publish(previous, candidate *Config, encoded []byte) error {
 	path := filepath.Join(t.home, SetupFile)
@@ -216,7 +207,7 @@ func PrepareDashboard(home string, ensureToken func() error) error {
 	if ensureToken == nil {
 		return errors.New("dashboard authentication is required")
 	}
-	tx, err := beginSetup(home)
+	tx, err := beginSetup(FileBackend(home), home)
 	if err != nil {
 		return err
 	}
@@ -248,7 +239,7 @@ func CompleteSetup(home, selectedID string, selected Model, verify func(*Config)
 	if verify == nil {
 		return ErrSetupRequired
 	}
-	tx, err := beginSetup(home)
+	tx, err := beginSetup(FileBackend(home), home)
 	if err != nil {
 		return err
 	}

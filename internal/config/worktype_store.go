@@ -2,12 +2,11 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"gopkg.in/yaml.v3"
 	"maps"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -113,7 +112,7 @@ func (s *Store) WorkTypesFor(home, workspace string, viewer ...string) (WorkType
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	raw, err := s.readPolicy(home)
 	if err != nil {
 		return WorkTypeSnapshot{}, err
 	}
@@ -262,7 +261,7 @@ func (s *Store) previewWorkTypes(home, workspace, expected string, types []WorkT
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	raw, err := s.readPolicy(home)
 	if err != nil {
 		return nil, err
 	}
@@ -310,17 +309,18 @@ func (s *Store) writeWorkTypes(home, ws, expected string, types []WorkType, rese
 	if err := checkWorkspace(ws); err != nil {
 		return WorkTypeSnapshot{}, err
 	}
-	tx, err := beginSetup(home)
+	tx, err := s.Backend(home).Begin(context.Background(), PolicyKey)
 	if err != nil {
 		return WorkTypeSnapshot{}, err
 	}
-	defer tx.lock.Close()
+	defer tx.Close()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if tx.fresh || revision(tx.raw) != expected {
+	raw := tx.Raw()
+	if tx.Fresh() || revision(raw) != expected {
 		return WorkTypeSnapshot{}, ErrRoutingConflict
 	}
-	base, err := s.decodeEditorConfig(tx.raw)
+	base, err := s.decodeEditorConfig(raw)
 	if err != nil {
 		return WorkTypeSnapshot{}, err
 	}
@@ -354,9 +354,9 @@ func (s *Store) writeWorkTypes(home, ws, expected string, types []WorkType, rese
 	}
 	sameWork := reflect.DeepEqual(base.WorkTypes, next.WorkTypes) && reflect.DeepEqual(base.WorkspaceOverrides, next.WorkspaceOverrides)
 	if sameWork && !addModel {
-		return workSnapshot(tx.raw, base, ws, viewer...), tx.unchanged()
+		return workSnapshot(raw, base, ws, viewer...), tx.Check()
 	}
-	encoded, err := editConfigDocument(tx.raw, func(root *yaml.Node) error {
+	encoded, err := editConfigDocument(raw, func(root *yaml.Node) error {
 		set := func(dst *yaml.Node, key string, value any) error {
 			var n yaml.Node
 			if err := n.Encode(value); err != nil {
@@ -426,8 +426,9 @@ func (s *Store) writeWorkTypes(home, ws, expected string, types []WorkType, rese
 	if !reflect.DeepEqual(check, next) {
 		return WorkTypeSnapshot{}, fmt.Errorf("%w: work type edit would alter an unrelated YAML setting", ErrInvalidRouting)
 	}
-	if !bytes.Equal(tx.raw, encoded) {
-		if err = atomicChecked(tx.target, encoded, 0600, tx.unchanged); err != nil {
+	// Equal bytes publish without a recheck, as before the backend existed.
+	if !bytes.Equal(raw, encoded) {
+		if err = tx.Commit(context.Background(), encoded); err != nil {
 			return WorkTypeSnapshot{}, err
 		}
 	}

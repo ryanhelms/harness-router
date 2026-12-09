@@ -2,11 +2,10 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"reflect"
 
 	"gopkg.in/yaml.v3"
@@ -43,14 +42,14 @@ func (s *Store) EditPolicy(home, scope, cwd, expected string, draft PolicyDraft,
 	var tx *setupTransaction
 	var raw []byte
 	if save {
-		tx, err = beginSetup(home)
+		tx, err = beginSetup(s.Backend(home), home)
 		if err != nil {
 			return result, err
 		}
-		defer tx.lock.Close()
-		raw = tx.raw
+		defer tx.Close()
+		raw = tx.Raw()
 	} else {
-		raw, err = os.ReadFile(filepath.Join(home, "config.yaml"))
+		raw, err = s.readPolicy(home)
 		if err != nil {
 			return result, err
 		}
@@ -163,7 +162,7 @@ func (s *Store) EditPolicy(home, scope, cwd, expected string, draft PolicyDraft,
 			if probe() != nil {
 				return result, ErrDecisionVerification
 			}
-			if err = tx.unchanged(); err != nil {
+			if err = tx.Check(); err != nil {
 				return result, err
 			}
 			if credentials != nil {
@@ -179,10 +178,10 @@ func (s *Store) EditPolicy(home, scope, cwd, expected string, draft PolicyDraft,
 			}
 			checked.setSetupVerified(true)
 		} else if bytes.Equal(raw, original) {
-			if err = tx.unchanged(); err != nil {
+			if err = tx.Check(); err != nil {
 				return result, err
 			}
-		} else if err = atomicChecked(tx.target, raw, 0600, tx.unchanged); err != nil {
+		} else if err = tx.Commit(context.Background(), raw); err != nil {
 			return result, err
 		}
 		s.publish(checked, raw)

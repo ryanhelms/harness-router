@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -110,7 +109,7 @@ func (s *Store) RulesView(home, scope, cwd string) (RulesView, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	raw, err := s.readPolicy(home)
 	if os.IsNotExist(err) {
 		return RulesView{Scope: scope, Revision: UnconfiguredRevision, Rules: []Rule{}, Targets: []string{}}, nil
 	}
@@ -236,7 +235,7 @@ func (s *Store) PreviewRuleEdits(home, scope, cwd, expected string, rules []Rule
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	raw, err := s.readPolicy(home)
 	if os.IsNotExist(err) {
 		return RulesView{}, nil, ErrSetupRequired
 	}
