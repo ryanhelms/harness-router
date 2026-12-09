@@ -204,7 +204,7 @@ Top 5:
 
 Revised 2026-12-09 by the plan author. 38 findings are fixed. One (M13) is fixed in part: the `net/http` ban is narrowed, with evidence below. Phase numbers are the revised ones.
 
-**Structure changes behind several fixes.** The sandbox launcher and file confinement moved from D2 (old Phases 6–7) to D3 Phases 1–4, so all sandbox work sits in one plan and runs before any phase that starts a real third-party process. D2 Phases 7–8 (install, load) and D4 Phases 2, 5 and 8 now wait for D3 Phase 4. New phases: D1 Phases 7 and 11, D2 Phase 9, D3 Phases 2, 3 and 7.
+**Structure changes behind several fixes.** The sandbox launcher and file confinement moved from D2 (old Phases 6–7) to D3 Phases 1–4, so all sandbox work sits in one plan and runs before any phase that starts a real third-party process. D2 Phases 7–8 (install, load) and D4 Phases 2, 5 and 8 now wait for D3 Phase 4. New phases: D1 Phases 7, 11 and 13, D2 Phase 9, D3 Phases 2, 3, 7, 8 and 10.
 
 ### HIGH
 
@@ -212,16 +212,16 @@ Revised 2026-12-09 by the plan author. 38 findings are fixed. One (M13) is fixed
 |---|---|---|
 | H1 | Fixed. macOS profiles are `(deny default)`, composed by the kernel; reads come only from an allow list (system paths, own `pkg/`, interpreter prefix, scratch, router binary). `TestConfinedCannotReadUserHome` runs on both platforms against a marker in a fake `$HOME`. | D3 Phase 1 (darwin profile), D3 Phase 4 (rules, test) |
 | H2 | Fixed. macOS: `process-exec` only for target, interpreter and router binary; `(deny lsopen)`, `(deny appleevent-send)`; a short `mach-lookup` allow list found by starting Node and Python. Linux: the seccomp filter runs on every sandboxed process and always denies `socket(AF_UNIX)`; Landlock sets `Scoped` (abstract sockets, signals) at ABI 6. Tests `TestConfinedCannotSpawnOutside` and `TestConfinedNoSessionBus`. | D3 Phases 1, 2 and 4; decision "Every third-party process is confined, deny by default" |
-| H3 | Fixed, with a sign-off gate. The kernel composes images' worker profiles (deny default, Metal-only mach allow list); the editable `.sb` files are no longer read. The probe tries `open` on a URL that points at a kernel listener, `launchctl`, and lookups of `nsurlsessiond` and `launchservicesd`. A new open decision, "What macOS `local-verified` means", must be settled before D3 Phase 9; if the user does not accept it, images keeps its assertion and the caveat is recorded. | D3 Phase 5 (probe cases), D3 Phase 8 (worker profiles), D3 Phase 9 (ask-first gate), `decisions.md` |
-| H4 | Fixed. Order is now shim → `/usr/bin/sandbox-exec -p … target`; the shim runs outside any profile. Every profile (and Landlock ruleset) allows the exact resolved router binary, so the probe runs under the target's profile bytes. Tests launch from a router binary copied to `<home>/bin/<target>/<sha>/harness-router`. | D3 Phase 1 (order), D3 Phase 2 (Landlock execute), D3 Phases 4, 5 and 10 and D2 Phase 8 (tests) |
-| H5 | Fixed. Identity is ID, version and pin. `rollout.LiveIn` needs the entry's identity to equal the installed one and a passing receipt for it, on every load and `reload`. Install refuses an existing ID without `--upgrade`; an upgrade resets rollout to shadow. `TestUpgradeReturnsToShadow` in D2 Phase 8; the exit test checks it too. | D1 Phase 10, D2 Phase 7, D2 Phase 8, D3 Phase 10 (step 6) |
+| H3 | Fixed, with a sign-off gate. The kernel composes images' worker profiles (deny default, Metal-only mach allow list); the editable `.sb` files are no longer read. The probe tries `open` on a URL that points at a kernel listener and `launchctl submit`. Mach services are checked statically: the composed profile must be `(deny default)` with a fixed allow list that excludes `nsurlsessiond` and `launchservicesd` (the `CGO_ENABLED=0` probe cannot call `bootstrap_look_up`). A new open decision, "What macOS `local-verified` means", must be settled before D3 Phase 11; if the user does not accept it, images keeps its assertion and the caveat is recorded. | D3 Phases 1 and 5 (profile, probe, static check), D3 Phases 9–10 (worker profiles), D3 Phase 11 (ask-first gate), `decisions.md` |
+| H4 | Fixed. Order is now shim → `/usr/bin/sandbox-exec -p … target`; the shim runs outside any profile. Every profile (and Landlock ruleset) allows the exact resolved router binary, so the probe runs under the target's profile bytes. Tests launch from a router binary copied to `<home>/bin/<target>/<sha>/harness-router`. | D3 Phase 1 (order), D3 Phase 2 (Landlock execute), D3 Phases 4, 5 and 12 and D2 Phase 8 (tests) |
+| H5 | Fixed. Identity is ID, version and pin. `rollout.LiveIn` needs the entry's identity to equal the installed one and a passing receipt for it, on every load and `reload`. Install refuses an existing ID without `--upgrade`; an upgrade resets rollout to shadow. `TestUpgradeReturnsToShadow` in D2 Phase 8; the exit test checks it too. | D1 Phase 10, D2 Phase 7, D2 Phase 8, D3 Phase 12 (step 6) |
 | H6 | Fixed. Every run is `node --test --test-reporter=tap sdk/typescript/test/*.test.js`. | D4 Phases 4, 5, 9 and 11; D4 Test Seams |
 
 ### MEDIUM
 
 | # | Disposition | Where |
 |---|---|---|
-| M1 | Fixed. Each `TestMain` build uses `GOWORK=off CGO_ENABLED=0 go build -mod=readonly`; the macOS CI job runs `make test-sandbox`. Stated in each plan's Test Seams. | D2 Phases 3 and 6; D3 Phases 3, 4 and 10; D4 Phase 2 |
+| M1 | Fixed. Each `TestMain` build uses `GOWORK=off CGO_ENABLED=0 go build -mod=readonly`; the macOS CI job runs `make test-sandbox`. Stated in each plan's Test Seams. | D2 Phases 3 and 6; D3 Phases 3, 4 and 12; D4 Phase 2 |
 | M2 | Fixed. New D3 Phase 3 (`wire-sandbox-shim`) adds `MaybeRunShim` to `main.go` and the `TestMain`s of `cmd` and `process`; `sandbox`, `install` and `conformance` get theirs in their own phases. It lands before any phase that launches through the shim. D3 Phase 5 adds only `__sandbox-probe`. | D3 Phases 1, 3 and 5; D2 Phase 7; D4 Phase 2 |
 | M3 | Fixed. The Verify runs from the root: `out=$(cd sdk/go && …) && … && make test`. | D2 Phase 1 |
 | M4 | Fixed. `sdk/python/tests/__init__.py` added; `pyproject.toml` moved to D4 Phase 12, which creates it. | D4 Phases 7 and 12 |
@@ -229,19 +229,19 @@ Revised 2026-12-09 by the plan author. 38 findings are fixed. One (M13) is fixed
 | M6 | Fixed. One failure per incarnation; a deadline abandons the call and kills only after a grace period; live restarts happen in the background; pre-write refusals do not count. One test each. | D2 Phase 4 |
 | M7 | Fixed. Quarantine lives in a daemon-owned `quarantine.json`, separate from the CLI-owned `installed.json`, so there is no second writer and no ordering problem with D2 Phase 7; all trust records are written by temp file and rename under `flock`. `reload` re-reads it; the command is `plugin unquarantine`. | D2 Phases 4, 7 and 8 |
 | M8 | Fixed. Install refuses linked IDs (`kernel`, `text`, `image`, `images`) and a reserved list; `TestInstallReservedID`. | D2 Phase 7 |
-| M9 | Fixed. The example's `plugin.json` and `eval/rules.jsonl` are created in D2 Phase 6; `TestValidateExample` builds into a temp copy. | D2 Phase 6; removed from D3 Phase 10 |
+| M9 | Fixed. The example's `plugin.json` and `eval/rules.jsonl` are created in D2 Phase 6; `TestValidateExample` builds into a temp copy. | D2 Phase 6; removed from D3 Phase 12 |
 | M10 | Fixed. Examples import the SDK from inside their package; every run stages a temp package with the SDK copied in. The runner resolves argv paths before changing directory (`TestConformanceRunnerRelativeArgs`). Confinement is not widened. | D4 Phases 2, 5, 8 and 9 |
-| M11 | Fixed. `testkit.Holds` keeps its signature; `testkit.HoldsTier` is added. | D1 Phase 12, D4 Phase 10 |
+| M11 | Fixed. `testkit.Holds` keeps its signature; `testkit.HoldsTier` is added. | D1 Phase 13, D4 Phase 10 |
 | M12 | Fixed. Evaluation always runs the router's calibration cases (and a user fixture when given); the gate must hold on cases the plugin did not write; the receipt records which ran. `TestPluginVerifyOwnSetsOnlyFails`. | D1 Phases 8, 9 and 10 |
-| M13 | Fixed in part. Imports are banned under `internal/plugins/private/`: `os/exec`, `net`, `syscall`, `unsafe`, `plugin`, `golang.org/x/sys/...`. The launcher returns a `Process` interface, and the `x/sys/unix` file helpers in `media/files_unix.go` move behind an injected interface, so the exception list ends empty. **Rejected:** banning `net/http` as a whole. Evidence: C2 Phase 13 moves the job API handler from `internal/ui/jobs.go` (which imports `net/http`, line 6) into `internal/plugins/private/images/panel.go`. Instead the test bans the client identifiers (`http.Client`, `DefaultClient`, `Get`, `Post`, `Head`, `PostForm`, `NewRequest`, `Transport`). | D3 Phases 7 and 8 |
+| M13 | Fixed in part. Imports are banned under `internal/plugins/private/`: `os/exec`, `net`, `syscall`, `unsafe`, `plugin`, `golang.org/x/sys/...`. The launcher returns a `Process` interface (D3 Phase 9), and the `x/sys/unix` file helpers in `media/files_unix.go` move behind an injected interface (D3 Phase 8), so the exception list ends empty (D3 Phase 10). **Rejected:** banning `net/http` as a whole. Evidence: C2 Phase 13 moves the job API handler from `internal/ui/jobs.go` (which imports `net/http`, line 6) into `internal/plugins/private/images/panel.go`. Instead the test bans the client identifiers (`http.Client`, `DefaultClient`, `Get`, `Post`, `Head`, `PostForm`, `NewRequest`, `Transport`). | D3 Phases 7–10 |
 | M14 | Fixed. The filter returns `EPERM` for `ptrace`, `process_vm_readv`, `process_vm_writev`, `pidfd_getfd` and `kcmp`; the probe tries `pidfd_getfd` and `ptrace` on a kernel helper process. | D3 Phases 1 and 5 |
-| M15 | Fixed. D1-6: `cmd/harness-router/plugins.go` (sink). D1-7 → D1 Phase 8: `loader.go` (`Entry.EvalFS`). D1-8 → D1 Phase 11: reload path and `main.go`. D2-7 → D3 Phases 1–4: platform files and `TestMain`s. D2-11 → D2 Phases 9–10 (split; `host.go` and `processtest.go` set `Origin`). D3-4 → D3 Phase 8: `plugin.go`. D3-5 → D3 Phase 9: `internal/ingress/native.go` (sets `PrivacyBlocked`). D4-7: `tests/__init__.py`. No phase lists more than 5 files. | as listed |
+| M15 | Fixed. D1-6: `cmd/harness-router/plugins.go` (sink). D1-7 → D1 Phase 8: `loader.go` (`Entry.EvalFS`). D1-8 → D1 Phase 11: reload path and `main.go`. D2-7 → D3 Phases 1–4: platform files and `TestMain`s. D2-11 → D2 Phases 9–10 (split; `host.go` and `processtest.go` set `Origin`). D3-4 → D3 Phases 8–10 (split; `plugin.go`, `flux3_worker_test.go`, the kernel file helper). D3-5 → D3 Phase 11: `internal/ingress/native.go` (sets `PrivacyBlocked`). D1-9 → D1 Phases 12–13 (split, so the broker test file is listed). D4-7: `tests/__init__.py`. No phase lists more than 5 files. | as listed |
 
 ### LOW
 
 | # | Disposition | Where |
 |---|---|---|
-| L1 | Fixed. The broker keeps a hard-coded third-party check (`TestBrokerPrivateGateHardCoded`); the benchmark stays within budget. | D1 Phase 12 |
+| L1 | Fixed. The broker keeps a hard-coded third-party check (`TestBrokerPrivateGateHardCoded`); the benchmark stays within budget. | D1 Phase 13 |
 | L2 | Fixed. `shadow_votes` has `cwd_key`; `stats shadow` is workspace-scoped like `traces`. | D1 Phases 6 and 7 |
 | L3 | Fixed. A workspace is matched with `config.Within` on the `EvalSymlinks` path; subdirectories are tested. | D1 Phase 10 |
 | L4 | Fixed. Process plugins declare no slots in D, and the host refuses `slot.call` from them. | D2 Phase 3; `decisions.md` |
@@ -249,13 +249,13 @@ Revised 2026-12-09 by the plan author. 38 findings are fixed. One (M13) is fixed
 | L6 | Fixed. `revocation.SetForTest`, refused outside `go test`, with a source test. | D2 Phases 5 and 8 |
 | L7 | Fixed. `remove` adds `u+w` first; `TestRemoveCleansUp`. | D2 Phase 7 |
 | L8 | Fixed. `--interpreter <path>` at install; the resolved path is stored and its prefix allowed. | D2 Phases 6 and 7; D3 Phase 4 |
-| L9 | Fixed. Profile parts are joined with `"\n"` and paths quoted; `TestProfileComment`. The editable `.sb` input is also gone (D3 Phase 8). | D3 Phase 1 |
+| L9 | Fixed. Profile parts are joined with `"\n"` and paths quoted; `TestProfileComment`. The editable `.sb` input is also gone (D3 Phases 9–10). | D3 Phase 1 |
 | L10 | Fixed. macOS `(deny signal (target others))`; Linux Landlock `LANDLOCK_SCOPE_SIGNAL` at ABI 6. | D3 Phases 1 and 2 |
 | L11 | Fixed. Limits are set last, just before `exec`; Linux address space defaults to 32 GiB; `TestLimits` starts Node and Python under it. | D3 Phase 1 |
 | L12 | Fixed. `Spec.DenyNetwork`, used the same way in every phase. | D3 Phases 1, 4, 5 and 6 |
 | L13 | Fixed. Frontmatter and tables agree. Validate and pack (now D2 Phase 6) no longer touch `plugin_command.go`; that wiring moved to D2 Phase 7, which waits for D1 Phase 10. | D2 Phases 6–8; D3 frontmatter |
 | L14 | Fixed. The `macos-latest` job arrives in D3 Phase 3, before any confinement phase, and runs `make test-sandbox` (`sandbox`, `process`, and `cmd` with `-run 'Confine|ThirdPartyVoterExit|Installed'`). | D3 Phase 3 |
-| L15 | Fixed. Each worker is verified lazily on first use and cached by profile digest; `TestImagesVerifyLazilyPerWorker`. | D3 Phase 9 |
+| L15 | Fixed. Each worker is verified lazily on first use and cached by profile digest; `TestImagesVerifyLazilyPerWorker`. | D3 Phase 11 |
 | L16 | Fixed. Criteria name the CI versions; the Python 3.10 floor is checked with `ast.parse(feature_version=(3, 10))`. | D4 Phases 4 and 7; D4 Constraints |
 | L17 | Fixed. The npm 11.5 upgrade is an ask-first item (alternative: a stored token). D4 Phase 10 adds the ask-first step that pins the root `require …/sdk/go` to the tag. | D4 Phases 10 and 11; D4 Dependencies |
 | L18 | Fixed. Receipts live at `<home>/plugins/receipts/<id>.json`. | D1 Phase 9 |

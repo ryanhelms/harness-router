@@ -22,8 +22,8 @@ depends_on: []
 **darwin profile: deny by default.** The kernel composes the whole profile from these parts, joined with `"\n"`:
 - `(version 1)(deny default)`;
 - `(allow process-fork)`, and `process-exec` only for the resolved target, interpreter and router binary;
-- reads and writes from `Files` only, plus the system paths and the `/` exception that `internal/sessions/confinement.go` uses;
-- a short `mach-lookup` allow list, found by starting a minimal Node and Python process under the profile;
+- reads and writes from `Files` only, plus a fixed system list: `literal "/"` (dyld) and the subpaths `/System/Library`, `/System/Volumes/Preboot/Cryptexes`, `/usr/lib`, `/usr/share`, `/usr/bin`, `/usr/sbin`, `/bin`, `/sbin`, `/private/etc`, `/Library/Apple`, `/dev/fd`, `/dev/null`, `/dev/zero`, `/dev/random` and `/dev/urandom`. Nothing under `/Users`, `$HOME` or `/private/var` is listed except the plugin's own scratch directory. (`internal/sessions/confinement.go` uses the same system list but also allows home-directory files for its CLIs; this composer copies only the system list.)
+- a short, fixed `mach-lookup` allow list, found by starting a minimal Node and Python process under the profile; it never names `com.apple.nsurlsessiond` or `com.apple.coreservices.launchservicesd`;
 - explicit `(deny lsopen)`, `(deny appleevent-send)` and `(deny signal (target others))`;
 - `(allow network-outbound (remote ip))` only when `DenyNetwork` is false.
 

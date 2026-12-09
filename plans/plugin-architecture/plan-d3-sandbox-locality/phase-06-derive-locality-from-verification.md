@@ -10,7 +10,7 @@ depends_on: [4, 5]
 # Phase 6: Set `LocalVerified` only from a verification
 
 ## Overview
-- **Loader:** `Entry.Locality` may no longer say `LocalVerified` for a non-internal entry. A new `Entry.Sandbox` holds a `sandbox.Verification`. The loader sets `LocalVerified` only when it passes **and** its plugin ID equals the entry's ID. Images' asserted locality stays behind one named, temporary exception, `assertedLocal: images`, until Phase 9 removes it.
+- **Loader:** `Entry.Locality` may no longer say `LocalVerified` for a non-internal entry. A new `Entry.Sandbox` holds a `sandbox.Verification`. The loader sets `LocalVerified` only when it passes **and** its plugin ID equals the entry's ID. Images' asserted locality stays behind one named, temporary exception, `assertedLocal: images`, until Phase 11 removes it.
 - **Process host:** every third-party process is already confined (Phase 4). If a manifest claims `local-verified`, the host sets `DenyNetwork`, verifies that exact spec and sets `Sandbox`. If verification fails, the plugin loads as `network` and `doctor` says why. Install's registration snapshot (D2 Phase 7) also runs with `DenyNetwork` when the manifest claims local.
 
 ## Tests (write first)
@@ -36,4 +36,4 @@ depends_on: [4, 5]
 `cd ~/GitHub/ryanhelms/harness-router && out=$(GOWORK=off go test -mod=readonly -race -count=1 -v -run '^(TestLocalityOnlyFromVerification|TestVerificationWrongPlugin|TestProcessClaimedLocalSandboxed|TestManifestCannotClaimLocal)$' ./internal/kernel/loader ./internal/kernel/process) && grep -q -- '--- PASS: TestLocalityOnlyFromVerification' <<<"$out" && grep -q -- '--- PASS: TestVerificationWrongPlugin' <<<"$out" && grep -q -- '--- PASS: TestProcessClaimedLocalSandboxed' <<<"$out" && make test`
 
 ## Risks
-- The temporary images exception outlives D → Phase 9 deletes it, and `TestNoAssertedLocality` keeps it deleted.
+- The temporary images exception outlives D → Phase 11 deletes it, and `TestNoAssertedLocality` keeps it deleted.

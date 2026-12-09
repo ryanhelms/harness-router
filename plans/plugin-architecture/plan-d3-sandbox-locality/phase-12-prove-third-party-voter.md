@@ -1,5 +1,5 @@
 ---
-phase: 10
+phase: 12
 title: "prove-third-party-voter"
 status: pending
 priority: P1
@@ -7,7 +7,7 @@ effort: "1d"
 depends_on: [6]  # also D1 Phase 11 and D2 Phase 10
 ---
 
-# Phase 10: Prove the roadmap exit end to end
+# Phase 12: Prove the roadmap exit end to end
 
 ## Overview
 One end-to-end test in `cmd` walks the roadmap's exit. It launches from a router binary copied under the test's router home (`<home>/bin/<target>/<sha>/harness-router`), as a real install has it:

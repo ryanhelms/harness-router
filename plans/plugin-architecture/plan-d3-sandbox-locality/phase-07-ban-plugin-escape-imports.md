@@ -17,9 +17,9 @@ depends_on: [5]  # also C2 Phase 8
 - code under `internal/plugins/private/` may not import `os/exec`, `net`, `syscall`, `unsafe`, `plugin` or `golang.org/x/sys/...`;
 - it may import `net/http` for panel handlers, but may not name `http.Client`, `http.DefaultClient`, `http.Get`, `http.Post`, `http.Head`, `http.PostForm`, `http.NewRequest` or `http.Transport`.
 
-This bans capabilities, not named calls, so `(&exec.Cmd{}).Start()` or a raw system call cannot slip through. Two files break the ban today; both are listed exceptions, and the test refuses a longer list:
-- `media/worker.go` and `media/warm.go` import `os/exec` (Phase 8 removes both).
-- `media/files_unix.go` imports `golang.org/x/sys/unix` for `Openat`, `Flock` and `Unlinkat`. This one moves in Phase 8 to a kernel-owned file helper that `cmd` injects.
+This bans capabilities, not named calls, so `(&exec.Cmd{}).Start()` or a raw system call cannot slip through. Three files break the ban today; they are listed exceptions, and the test refuses a longer list. Phase 10 empties the list:
+- `media/worker.go` and `media/warm.go` import `os/exec` (Phase 9 removes the import).
+- `media/files_unix.go` imports `golang.org/x/sys/unix` for `Openat`, `Flock` and `Unlinkat`. Phase 8 moves these calls to a kernel-owned file helper that `cmd` injects.
 
 ## Tests (write first)
 - [ ] `TestSandboxTestOnlyInTests`: a fixture tree whose non-test file imports `sandboxtest` fails.

@@ -47,8 +47,8 @@ D1 needs only C1; D3 Phase 1 (the launcher) can start at once. D2 and D3 interle
 
 ## Plan D entry and exit
 
-- Entry: C1 shipped (done). C2 Phases 8 and 10–15 are still pending; only D3 Phases 7–9 and D4 Phase 10 wait for them. D3 Phase 9 also needs the user's sign-off on what macOS `local-verified` means. Signing key: decided (2026-12-08) — no key is created in D; until one exists, private sidecars are pinned like third-party plugins (see decisions).
-- Exit: a third-party voter runs confined in shadow mode, then live for one workspace, and back in shadow after an upgrade (D3 Phase 10); private turns never reach it (D1 Phase 1, D3 Phase 10); TypeScript and Python SDKs pass conformance (D4 Phases 5, 8 and 9); repository public — **done** in Plan A.
+- Entry: C1 shipped (done). C2 Phases 8 and 10–15 are still pending; only D3 Phases 7–11 and D4 Phase 10 wait for them. D3 Phase 11 also needs the user's sign-off on what macOS `local-verified` means. Signing key: decided (2026-12-08) — no key is created in D; until one exists, private sidecars are pinned like third-party plugins (see decisions).
+- Exit: a third-party voter runs confined in shadow mode, then live for one workspace, and back in shadow after an upgrade (D3 Phase 12); private turns never reach it (D1 Phase 1, D3 Phase 12); TypeScript and Python SDKs pass conformance (D4 Phases 5, 8 and 9); repository public — **done** in Plan A.
 
 ## Outline: Plan E
 

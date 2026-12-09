@@ -1,18 +1,18 @@
 ---
-phase: 9
+phase: 11
 title: "verify-images-locality"
 status: pending
 priority: P1
 effort: "1d"
-depends_on: [6, 8]
+depends_on: [6, 10]
 ---
 
-# Phase 9: Make images' locality come from verification (needs sign-off)
+# Phase 11: Make images' locality come from verification (needs sign-off)
 
 **Ask first.** Before this phase starts, the user must settle the open decision "What macOS `local-verified` means" in `../decisions.md`. If the user does not accept the probe from Phase 5 as enough, this phase stops: images keeps its assertion, and the decision records the caveat.
 
 ## Overview
-The decision "Images is trusted with private turns by assertion" grants images `prompt.private` and `LocalVerified` because its workers run under `sandbox-exec`. After Phase 8 the workers start only through the kernel launcher. Now:
+The decision "Images is trusted with private turns by assertion" grants images `prompt.private` and `LocalVerified` because its workers run under `sandbox-exec`. After Phase 9 the workers start only through the kernel launcher. Now:
 - `cmd` verifies each worker's composed spec with `sandbox.Verify` lazily, on that worker's first use, and caches the result by profile digest. A worker installed after the daemon starts is verified on its first job.
 - Images is `LocalVerified` for a job only if that job's worker passed. Otherwise the broker refuses the private label, and a private image turn blocks (403 `privacy_blocked`), as the remote-only voter case blocks today. Ordinary image turns are unchanged.
 - Remove the loader's temporary `assertedLocal: images` exception (Phase 6).

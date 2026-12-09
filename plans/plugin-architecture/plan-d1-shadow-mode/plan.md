@@ -57,9 +57,10 @@ None. D1 uses the standard library and modules already in `go.mod`.
 | 9 | [add-plugin-verify](phase-09-add-plugin-verify.md) | pending | 7, 8 | 1d |
 | 10 | [add-staged-rollout](phase-10-add-staged-rollout.md) | pending | 5, 9 | 1d |
 | 11 | [reload-rollout-and-doctor](phase-11-reload-rollout-and-doctor.md) | pending | 10 | 4h |
-| 12 | [consolidate-label-table](phase-12-consolidate-label-table.md) | pending | 1 | 4h |
+| 12 | [add-label-table](phase-12-add-label-table.md) | pending | 1 | 4h |
+| 13 | [delegate-label-checks](phase-13-delegate-label-checks.md) | pending | 12 | 4h |
 
-Parallel waves (no shared files within a wave): {1, 2, 4} → {3, 12} → {5, 8} → {6} → {7} → {9} → {10} → {11}. Phase 12 feeds D4's testkits.
+Parallel waves (no shared files within a wave): {1, 2, 4} → {3, 12} → {5, 8, 13} → {6} → {7} → {9} → {10} → {11}. Phase 12 feeds D4's testkits.
 
 ## Constraints
 - No routing change unless a plugin voter is installed and promoted. `GOWORK=off`, `-mod=readonly`, `CGO_ENABLED=0`, Go 1.27.3; no new dependencies.

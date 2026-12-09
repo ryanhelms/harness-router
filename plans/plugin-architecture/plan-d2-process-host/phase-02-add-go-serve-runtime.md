@@ -50,4 +50,4 @@ Add `sdk/examples/go/keyword-voter`: a `voter.v1` plugin that votes from keyword
 `cd ~/GitHub/ryanhelms/harness-router && out=$(cd sdk/go && GOWORK=off go test -mod=readonly -race -count=1 -v ./serve) && grep -q -- '--- PASS: TestServeSlotCall' <<<"$out" && grep -q -- '--- PASS: TestServeHostState' <<<"$out" && out=$(GOWORK=off go test -mod=readonly -count=1 -v ./sdk/examples/go/keyword-voter) && grep -q -- '--- PASS: TestKeywordVoter' <<<"$out" && make test`
 
 ## Risks
-- Process and in-process hosts behave differently → D1 Phase 12 gives both one label table, and D4 Phase 2 runs the vectors through the process path.
+- Process and in-process hosts behave differently → D1 Phases 12–13 give both one label table, and D4 Phase 2 runs the vectors through the process path.

@@ -4,7 +4,7 @@ title: "tag-sdk-go-and-schema"
 status: pending
 priority: P2
 effort: "4h"
-depends_on: [9]  # also D3 Phase 10 (the exit test proves the API)
+depends_on: [9]  # also D3 Phase 12 (the exit test proves the API)
 ---
 
 # Phase 10: Review the API and tag `sdk/go` and the schema (ask first)

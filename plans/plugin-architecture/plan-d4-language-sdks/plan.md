@@ -58,7 +58,7 @@ The user also sets up: the `@ryanhelms` npm scope and a token or npm trusted pub
 | 7 | [add-python-runtime](phase-07-add-python-runtime.md) | pending | 6 | 1d |
 | 8 | [add-python-testkit-and-example](phase-08-add-python-testkit-and-example.md) | pending | 2, 7, D1-12 | 1d |
 | 9 | [run-sdk-tests-in-ci](phase-09-run-sdk-tests-in-ci.md) | pending | 5, 8 | 4h |
-| 10 | [tag-sdk-go-and-schema](phase-10-tag-sdk-go-and-schema.md) (ask first) | pending | 9, D3-10 | 4h |
+| 10 | [tag-sdk-go-and-schema](phase-10-tag-sdk-go-and-schema.md) (ask first) | pending | 9, D3-12 | 4h |
 | 11 | [publish-typescript-sdk](phase-11-publish-typescript-sdk.md) (ask first) | pending | 5, 10 | 4h |
 | 12 | [publish-python-sdk](phase-12-publish-python-sdk.md) (ask first) | pending | 8, 10 | 4h |
 
