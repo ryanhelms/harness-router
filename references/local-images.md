@@ -44,7 +44,7 @@ The router retains job status, generation options, timestamps and a content hash
 From a source checkout with the worker installed, run the opt-in hardware test.
 
 ```sh
-HARNESS_ROUTER_VERIFY_MING="$HOME/.harness-router" go test ./internal/media -run '^TestRealMingImages$' -v -count=1 -timeout=18m
+HARNESS_ROUTER_VERIFY_MING="$HOME/.harness-router" go test ./internal/plugins/private/images/media -run '^TestRealMingImages$' -v -count=1 -timeout=18m
 ```
 
 The test submits a still-life photograph, paper-cut illustration and typographic poster through the real queue. It reopens each PNG through the scoped artifact reader and records its fixed test prompt, dimensions, timing and MLX peak memory beside the three images in a fresh `media/verification/ming-*` directory.
@@ -70,6 +70,6 @@ Workspace owners can cancel a queued or running job from the authenticated dashb
 
 A trusted Go worker can implement `media.WorkerBackend` and register with `media.RegisterWorker` using a version-1 capability descriptor, model ID, wire protocol, wire model and supported square sizes. The catalog exposes the descriptor through `config get`. The built-in MLX adapters require Apple Silicon macOS and a verified local installation.
 
-On December 8, 2026, five sandboxed FLUX 3 Klein renders at 1024 × 1024 took 143.353 seconds in five fresh processes and 137.265 seconds in a single process, including its first load. The corresponding medians were 28.747 and 27.421 seconds. Both batches reached 13.29 GiB of MLX memory during rendering. The batches used one prompt with the same five seeds, on this Mac, with cold runs first. To exercise five renders through the complete Go queue, run `HARNESS_ROUTER_WARM_IMAGE_LIVE=1 go test ./internal/media -run '^TestWarmImageSamples$' -count=1 -v` from the plugin checkout.
+On December 8, 2026, five sandboxed FLUX 3 Klein renders at 1024 × 1024 took 143.353 seconds in five fresh processes and 137.265 seconds in a single process, including its first load. The corresponding medians were 28.747 and 27.421 seconds. Both batches reached 13.29 GiB of MLX memory during rendering. The batches used one prompt with the same five seeds, on this Mac, with cold runs first. To exercise five renders through the complete Go queue, run `HARNESS_ROUTER_WARM_IMAGE_LIVE=1 go test ./internal/plugins/private/images/media -run '^TestWarmImageSamples$' -count=1 -v` from the plugin checkout.
 
 A separate run through the Go queue submitted and reopened five verified 1024 × 1024 FLUX PNGs in one worker process. The end-to-end times were 26.248, 22.809, 21.975, 26.507 and 29.283 seconds. The median was 26.248 seconds.

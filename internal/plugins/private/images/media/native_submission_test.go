@@ -24,7 +24,7 @@ import (
 
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/ingress"
-	"github.com/ryanhelms/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"gopkg.in/yaml.v3"
 )

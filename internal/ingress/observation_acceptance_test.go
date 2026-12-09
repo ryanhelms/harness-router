@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/ryanhelms/harness-router/internal/config"
-	"github.com/ryanhelms/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 )
 
 type receiptWorker struct{}

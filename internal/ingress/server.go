@@ -12,7 +12,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ir"
 	"github.com/ryanhelms/harness-router/internal/kernel/capability"
-	"github.com/ryanhelms/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"github.com/ryanhelms/harness-router/internal/ui"
