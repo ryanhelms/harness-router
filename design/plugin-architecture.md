@@ -134,19 +134,22 @@ type Document struct {
 }
 
 type Backend interface {
-    ID() string
+    Begin(ctx context.Context, k Key) (Tx, error)      // takes decision-setup.lock for the file backend
     Read(ctx context.Context, k Key) (Document, error)
     Write(ctx context.Context, k Key, raw []byte, expect string) (Document, error) // compare-and-swap
-    Watch(ctx context.Context, keys ...Key) (<-chan Key, error)                   // nil means poll
-    Capabilities() Caps                                                           // Writable, Watch, MultiKeyTx, Signed
+    Watch(ctx context.Context, keys ...Key) (<-chan Key, error)
+    Capabilities() Caps                                // Writable, Watch, MultiKeyTx, Signed
 }
 
 type Tx interface {
-    Raw() []byte
-    Commit(ctx context.Context, raw []byte) error
-    Close()
+    Raw() []byte; Fresh() bool
+    Check() error                                 // today's unchanged(): bytes, resolved target, fresh state
+    Commit(ctx context.Context, raw []byte) error // unchanged bytes: Check only, no rename
+    Close() error                                 // releases the lock
 }
 ```
+
+A missing document is an `*fs.PathError` whose error is `ErrNotFound`, which is `fs.ErrNotExist`, so `os.IsNotExist` callers keep working. The file backend refuses `Begin` at once with `ErrRoutingConflict` while another holder has `decision-setup.lock`, as setup does today. The contract suite is `internal/config/backendtest`.
 
 The file backend is today's code behind this interface: `EvalSymlinks`, `atomicChecked`, `unchanged()` and the setup lock. The direct reads of `config.yaml` in seven files (`config.go`, `routing.go`, `rule_editor.go`, `worktype_store.go`, `policy_edit.go`, `decision_policy.go` and `setup.go`) and `main.go:watch` go through it.
 
