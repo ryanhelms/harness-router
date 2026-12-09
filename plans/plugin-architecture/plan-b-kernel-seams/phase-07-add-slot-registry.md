@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "add-slot-registry"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: []

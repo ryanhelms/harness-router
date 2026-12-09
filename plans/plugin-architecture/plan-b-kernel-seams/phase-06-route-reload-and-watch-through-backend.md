@@ -1,7 +1,7 @@
 ---
 phase: 6
 title: "route-reload-and-watch-through-backend"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: [5]

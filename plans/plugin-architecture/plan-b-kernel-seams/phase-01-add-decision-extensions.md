@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "add-decision-extensions"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: []

@@ -1,6 +1,6 @@
 ---
 title: "Open the Harness Router kernel seams"
-status: pending
+status: completed
 goal: "The kernel has namespaced decision extensions, a capability registry, a Backend/Tx configuration store and a slot registry with a broker, with no change in routing behaviour."
 created: 2026-12-08
 mode: default
@@ -43,14 +43,14 @@ Every command runs in the router clone `~/GitHub/ryanhelms/harness-router` (crea
 
 | # | Phase | Status | Depends on | Effort |
 |---|---|---|---|---|
-| 1 | [add-decision-extensions](phase-01-add-decision-extensions.md) | pending | - | 4h |
-| 2 | [add-capability-registry](phase-02-add-capability-registry.md) | pending | 1 | 4h |
-| 3 | [define-config-backend](phase-03-define-config-backend.md) | pending | - | 1d |
-| 4 | [wire-store-and-setup-to-backend](phase-04-wire-store-and-setup-to-backend.md) | pending | 3 | 1d |
-| 5 | [route-config-editors-through-tx](phase-05-route-config-editors-through-tx.md) | pending | 4 | 1d |
-| 6 | [route-reload-and-watch-through-backend](phase-06-route-reload-and-watch-through-backend.md) | pending | 5 | 4h |
-| 7 | [add-slot-registry](phase-07-add-slot-registry.md) | pending | - | 1d |
-| 8 | [add-broker](phase-08-add-broker.md) | pending | 7 | 1d |
+| 1 | [add-decision-extensions](phase-01-add-decision-extensions.md) | completed | - | 4h |
+| 2 | [add-capability-registry](phase-02-add-capability-registry.md) | completed | 1 | 4h |
+| 3 | [define-config-backend](phase-03-define-config-backend.md) | completed | - | 1d |
+| 4 | [wire-store-and-setup-to-backend](phase-04-wire-store-and-setup-to-backend.md) | completed | 3 | 1d |
+| 5 | [route-config-editors-through-tx](phase-05-route-config-editors-through-tx.md) | completed | 4 | 1d |
+| 6 | [route-reload-and-watch-through-backend](phase-06-route-reload-and-watch-through-backend.md) | completed | 5 | 4h |
+| 7 | [add-slot-registry](phase-07-add-slot-registry.md) | completed | - | 1d |
+| 8 | [add-broker](phase-08-add-broker.md) | completed | 7 | 1d |
 
 Eight phases, one over the usual seven: the configuration refactor needs four ordered steps to stay within five files each. Parallel groups: {1, 3, 7} → {2, 4, 8} → 5 → 6.
 
