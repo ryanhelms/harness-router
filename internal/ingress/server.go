@@ -412,11 +412,57 @@ func (s *Server) proxy(w http.ResponseWriter, httpReq *http.Request, r *ir.Reque
 	s.execute(w, ctx, r, c, d, prior, started)
 }
 
+// privateAllowlist is the private-turn extension policy. On a private turn a
+// namespace may record only the non-content identifiers listed here, and
+// only as non-empty JSON strings. Everything else is dropped: the kernel
+// owns this list, not the plugin, and an unlisted key never reaches the
+// trace. Add a key only when its value can never carry prompt content.
+var privateAllowlist = map[string][]string{
+	"images": {"job_id"},
+}
+
+// privateExtensions returns the allowlisted part of ext, or nil when nothing
+// survives.
+func privateExtensions(ext map[string]json.RawMessage) map[string]json.RawMessage {
+	var out map[string]json.RawMessage
+	for ns, keys := range privateAllowlist {
+		raw, ok := ext[ns]
+		if !ok {
+			continue
+		}
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(raw, &obj) != nil {
+			continue
+		}
+		kept := map[string]string{}
+		for _, k := range keys {
+			var v string
+			if json.Unmarshal(obj[k], &v) == nil && v != "" {
+				kept[k] = v
+			}
+		}
+		if len(kept) == 0 {
+			continue
+		}
+		b, err := json.Marshal(kept)
+		if err != nil {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]json.RawMessage, len(privateAllowlist))
+		}
+		out[ns] = b
+	}
+	return out
+}
+
 func decisionEvent(r *ir.Request, d router.Decision, started time.Time) telemetry.Event {
-	// Private decisions record no extensions until Plan C defines what
-	// plugins may record for them. Record sanitizes the copy.
+	// Record sanitizes the copy and caps the namespaces.
 	var ext map[string]json.RawMessage
-	if !d.Private && d.Tier != "private" && len(d.Extensions) > 0 {
+	switch {
+	case d.Private || d.Tier == "private":
+		ext = privateExtensions(d.Extensions)
+	case len(d.Extensions) > 0:
 		ext = maps.Clone(d.Extensions)
 	}
 	return telemetry.Event{

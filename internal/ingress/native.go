@@ -429,8 +429,6 @@ func (s *Server) nativeText(ctx context.Context, req *ir.Request, c *config.Conf
 }
 
 func (s *Server) queueImage(turn NativeTurn, req *ir.Request, d router.Decision, started time.Time) NativeResult {
-	event := decisionEvent(req, d, started)
-	event.Backend = d.SelectedCandidate
 	if turn.RequestID == "" {
 		turn.RequestID = config.Random()
 	}
@@ -440,6 +438,8 @@ func (s *Server) queueImage(turn NativeTurn, req *ir.Request, d router.Decision,
 		WorkType: d.WorkType, Model: d.SelectedCandidate, Candidates: d.Chain, Harness: turn.Harness, Reason: d.MetadataReason(),
 	})
 	if err != nil {
+		event := decisionEvent(req, d, started)
+		event.Backend = d.SelectedCandidate
 		event.Status = http.StatusServiceUnavailable
 		reason := "The local image worker could not accept the request."
 		switch {
@@ -455,8 +455,14 @@ func (s *Server) queueImage(turn NativeTurn, req *ir.Request, d router.Decision,
 		s.Log.Record(event)
 		return NativeResult{Version: 1, Action: router.Block, Text: reason}
 	}
+	// The job ID reaches the trace only through decisionEvent, so a private
+	// turn keeps it by the private allowlist (images.job_id). Merging fails
+	// only when Extensions["images"] is not a JSON object; the trace then
+	// lacks the ID, as it lacks the malformed value.
+	_ = d.MergeImagesExtension(map[string]any{"job_id": job.ID})
+	event := decisionEvent(req, d, started)
+	event.Backend = d.SelectedCandidate
 	event.Status = http.StatusAccepted
-	event.JobID = job.ID
 	s.Log.Record(event)
 	link := s.UI.JobLink(s.DashboardURL, req.Cwd, job.ID)
 	msg := fmt.Sprintf("Local image job %s (%s). Open the job to see its progress and PNG.", job.ID, job.Status)

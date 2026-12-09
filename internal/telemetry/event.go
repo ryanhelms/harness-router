@@ -25,7 +25,6 @@ type Event struct {
 	Native        *NativeOutcome `json:"native,omitempty"`
 	WorkType      string         `json:"work_type,omitempty"`
 	SelectedModel string         `json:"selected_model,omitempty"`
-	JobID         string         `json:"job_id,omitempty"`
 
 	Destination      string    `json:"destination,omitempty"`
 	Attempts         []Attempt `json:"attempts,omitempty"`
@@ -53,8 +52,88 @@ type Event struct {
 	PrivacyBlocked   bool      `json:"privacy_blocked"`
 	Protocol         string    `json:"protocol"`
 
+	// Extensions holds plugin data keyed by namespace. An image job's ID is
+	// Extensions["images"].job_id; see JobID.
 	Extensions        map[string]json.RawMessage `json:"extensions,omitempty"`
 	DroppedExtensions []string                   `json:"dropped_extensions,omitempty"`
+}
+
+// imagesNamespace and jobIDKey locate an image job's ID in Extensions.
+const (
+	imagesNamespace = "images"
+	jobIDKey        = "job_id"
+)
+
+// JobID returns Extensions["images"].job_id when it is a string, otherwise "".
+func (e Event) JobID() string {
+	raw, ok := e.Extensions[imagesNamespace]
+	if !ok {
+		return ""
+	}
+	var x struct {
+		JobID json.RawMessage `json:"job_id"`
+	}
+	var id string
+	if json.Unmarshal(raw, &x) != nil || json.Unmarshal(x.JobID, &id) != nil {
+		return ""
+	}
+	return id
+}
+
+// eventFields has Event's fields without its methods, so the JSON methods
+// below do not call themselves.
+type eventFields Event
+
+// MarshalJSON also writes the job ID at the top level as "job_id", the key
+// that stats traces, get_traces and older dashboards read. A missing or
+// malformed job ID is left out rather than failing: an error here would lose
+// a whole batch of events in persist.
+func (e Event) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		eventFields
+		JobID string `json:"job_id,omitempty"`
+	}{eventFields(e), e.JobID()})
+}
+
+// UnmarshalJSON maps a top-level "job_id", written by rows before the ID
+// moved into Extensions, to Extensions["images"].job_id. It keeps the other
+// keys in that object. When both are present the extension wins.
+func (e *Event) UnmarshalJSON(data []byte) error {
+	var x struct {
+		eventFields
+		JobID string `json:"job_id"`
+	}
+	if err := json.Unmarshal(data, &x); err != nil {
+		return err
+	}
+	*e = Event(x.eventFields)
+	if x.JobID == "" {
+		return nil
+	}
+	obj := map[string]json.RawMessage{}
+	if raw, ok := e.Extensions[imagesNamespace]; ok {
+		if json.Unmarshal(raw, &obj) != nil || obj == nil {
+			// Not an object: leave the stored value as it is.
+			return nil
+		}
+		if _, ok := obj[jobIDKey]; ok {
+			return nil
+		}
+	}
+	id, err := json.Marshal(x.JobID)
+	if err != nil {
+		return err
+	}
+	obj[jobIDKey] = id
+	merged, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	if e.Extensions == nil {
+		e.Extensions = make(map[string]json.RawMessage, 1)
+	}
+	e.Extensions[imagesNamespace] = merged
+	return nil
 }
 
 // Optional measurements stay absent when a native harness did not report them.
@@ -190,11 +269,16 @@ func (f Filter) where() (string, []any) {
 // MaxExtensionBytes caps one compacted extension value.
 const MaxExtensionBytes = 4 << 10
 
+// MaxExtensions caps the namespaces one event keeps. SanitizeExtensions keeps
+// the first valid ones in sorted key order.
+const MaxExtensions = 16
+
 var extensionKey = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // SanitizeExtensions returns a new map holding only entries with a valid
 // namespace key and a valid JSON value of at most MaxExtensionBytes once
-// compacted, plus one reason per dropped entry. The input is never modified.
+// compacted, and at most MaxExtensions of them, plus one reason per dropped
+// entry. The input is never modified.
 // A rejected key may hold arbitrary text, so its reason never repeats it.
 func SanitizeExtensions(in map[string]json.RawMessage) (map[string]json.RawMessage, []string) {
 	if len(in) == 0 {
@@ -222,8 +306,12 @@ func SanitizeExtensions(in map[string]json.RawMessage) (map[string]json.RawMessa
 			reasons = append(reasons, k+": exceeds "+strconv.Itoa(MaxExtensionBytes)+" bytes")
 			continue
 		}
+		if len(out) == MaxExtensions {
+			reasons = append(reasons, k+": exceeds "+strconv.Itoa(MaxExtensions)+" extensions")
+			continue
+		}
 		if out == nil {
-			out = make(map[string]json.RawMessage, len(keys))
+			out = make(map[string]json.RawMessage, min(len(keys), MaxExtensions))
 		}
 		out[k] = json.RawMessage(buf.Bytes())
 	}

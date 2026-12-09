@@ -1336,7 +1336,8 @@
     pairs.push(['Cache hit', isHandoff(e) ? 'not observed' : cacheHitOf(e), true]);
     if (typeof e.work_type === 'string' && e.work_type) pairs.push(['Work type', e.work_type, true]);
     if (typeof e.selected_model === 'string' && e.selected_model && e.selected_model !== e.backend) pairs.push(['Selected model', e.selected_model, true]);
-    if (typeof e.job_id === 'string' && e.job_id) pairs.push(['Job id', e.job_id, true]);
+    const jobId = e.extensions?.images?.job_id ?? e.job_id;
+    if (typeof jobId === 'string' && jobId) pairs.push(['Job id', jobId, true]);
     if (e.matched_rule) pairs.push(['Matched rule', e.matched_rule, true]);
     if (!(e.matched_rule && e.reason === 'Matched work rule ' + e.matched_rule)) pairs.push(['Reason', e.reason, false]);
     pairs.push(
