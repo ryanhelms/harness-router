@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
+	"github.com/ryanhelms/harness-router/internal/kernel/loader"
+	"github.com/ryanhelms/harness-router/internal/kernel/slots"
+	"gopkg.in/yaml.v3"
+)
+
+// beginBackend is the file backend with a Begin that fails with err.
+type beginBackend struct {
+	config.Backend
+	err error
+}
+
+func (b beginBackend) Begin(context.Context, config.Key) (config.Tx, error) { return nil, b.err }
+
+// linked is the real linkedPlugins, kept for tests that replace it.
+var linked = linkedPlugins
+
+// entriesWith is the linked plugins with backend as the kernel's provider,
+// or with no provider when backend is nil.
+func entriesWith(home string, backend config.Backend) []loader.Entry {
+	entries := linked(home)
+	entries[0] = kernelEntry(backend)
+	return entries
+}
+
+func writeHome(t *testing.T, c *config.Config, extra string) string {
+	t.Helper()
+	home := t.TempDir()
+	raw, err := yaml.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "config.yaml"), append(raw, extra...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+func TestBackendFailsClosed(t *testing.T) {
+	home := writeHome(t, config.Unconfigured(), "")
+	ctx := context.Background()
+
+	if _, err := compose(ctx, home, entriesWith(home, nil)); !errors.Is(err, errNoBackend) {
+		t.Fatalf("no provider: err = %v, want errNoBackend", err)
+	}
+	broken := errors.New("backend unreachable")
+	if _, err := compose(ctx, home, entriesWith(home, beginBackend{config.FileBackend(home), broken})); !errors.Is(err, broken) {
+		t.Fatalf("Begin fails: err = %v, want %v", err, broken)
+	}
+
+	// serve stops before it takes the daemon lease or routes anything.
+	prior := linkedPlugins
+	t.Cleanup(func() { linkedPlugins = prior })
+	linkedPlugins = func(home string) []loader.Entry { return entriesWith(home, nil) }
+	if err := serve(ctx, home, nil); !errors.Is(err, errNoBackend) {
+		t.Fatalf("serve with no provider: err = %v", err)
+	}
+	linkedPlugins = func(home string) []loader.Entry {
+		return entriesWith(home, beginBackend{config.FileBackend(home), broken})
+	}
+	if err := serve(ctx, home, nil); !errors.Is(err, broken) {
+		t.Fatalf("serve with a failing Begin: err = %v", err)
+	}
+}
+
+// Setup holds decision-setup.lock through its live probes. A daemon that
+// starts then reads plugins: without the lock, as Reload does.
+func TestBackendLockedBySetup(t *testing.T) {
+	home := writeHome(t, config.Unconfigured(), "plugins:\n  order:\n    kernel.generate: [image]\n")
+	locked := beginBackend{config.FileBackend(home), config.ErrRoutingConflict}
+	c, err := compose(context.Background(), home, entriesWith(home, locked))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if got := c.plugins.Order[kernelslots.Generate]; len(got) != 1 || got[0] != "image" {
+		t.Fatalf("plugins read under the setup lock = %+v", c.plugins)
+	}
+}
+
+func TestComposeStartupOrder(t *testing.T) {
+	ctx := context.Background()
+	t.Run("missing config.yaml fails as before", func(t *testing.T) {
+		home := t.TempDir()
+		_, err := compose(ctx, home, linkedPlugins(home))
+		if !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("err = %v, want a missing config.yaml", err)
+		}
+	})
+	t.Run("an unconfigured home loads", func(t *testing.T) {
+		home := writeHome(t, config.Unconfigured(), "")
+		c, err := compose(ctx, home, linkedPlugins(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if c.store.Load() == nil || len(c.loaded.Disabled) != 0 {
+			t.Fatalf("store %v, disabled %v", c.store.Load(), c.loaded.Disabled)
+		}
+		got := slots.Get[config.Backend](c.loaded.Registry, kernelslots.ConfigBackend)
+		if len(got) != 1 {
+			t.Fatalf("backend slot = %v", got)
+		}
+	})
+	t.Run("an invalid plugins: section stops startup", func(t *testing.T) {
+		home := writeHome(t, config.Unconfigured(), "plugins:\n  disabled: [kernel]\n")
+		if _, err := compose(ctx, home, linkedPlugins(home)); err == nil || !strings.Contains(err.Error(), "kernel cannot be disabled") {
+			t.Fatalf("err = %v", err)
+		}
+	})
+	t.Run("an internal generator cannot be disabled", func(t *testing.T) {
+		// The full decode accepts this section; only Load, which runs on
+		// the plugins: settings read before it, refuses it.
+		home := writeHome(t, config.Unconfigured(), "plugins:\n  disabled: [text]\n")
+		if _, err := compose(ctx, home, linkedPlugins(home)); !errors.Is(err, slots.ErrNotDisableable) {
+			t.Fatalf("err = %v, want ErrNotDisableable", err)
+		}
+	})
+	t.Run("an existing verified home keeps routing", func(t *testing.T) {
+		policy := config.Unconfigured()
+		policy.Models["voter"] = config.Model{URL: "http://127.0.0.1:9", Model: "fake-voter", Protocol: "systemone", Local: true}
+		policy.Decision = []string{"voter"}
+		home := writeHome(t, policy, "plugins:\n  disabled: [images]\n")
+		if err := config.CompleteSetup(home, "", config.Model{}, func(c *config.Config) error { return c.Validate() }); err != nil {
+			t.Fatal(err)
+		}
+		c, err := compose(ctx, home, linkedPlugins(home))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if !c.store.Load().SetupVerified() {
+			t.Fatal("a verified home lost its setup receipt")
+		}
+		if len(c.plugins.Disabled) != 1 || c.plugins.Disabled[0] != "images" {
+			t.Fatalf("plugins = %+v", c.plugins)
+		}
+	})
+}
+
+func TestPluginsChangeNeedsRestart(t *testing.T) {
+	same := []struct{ a, b config.Plugins }{
+		{config.Plugins{}, config.Plugins{Disabled: []string{}, Order: map[string][]string{}}},
+		{config.Plugins{Disabled: []string{"images"}}, config.Plugins{Disabled: []string{"images"}}},
+	}
+	for _, tc := range same {
+		if !samePlugins(tc.a, tc.b) {
+			t.Errorf("%+v and %+v differ", tc.a, tc.b)
+		}
+	}
+	differ := []struct{ a, b config.Plugins }{
+		{config.Plugins{}, config.Plugins{Disabled: []string{"images"}}},
+		{config.Plugins{Order: map[string][]string{"kernel.generate": {"a", "b"}}}, config.Plugins{Order: map[string][]string{"kernel.generate": {"b", "a"}}}},
+	}
+	for _, tc := range differ {
+		if samePlugins(tc.a, tc.b) {
+			t.Errorf("%+v and %+v are the same", tc.a, tc.b)
+		}
+	}
+}

@@ -2,6 +2,7 @@ package ingress
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -12,12 +13,17 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/kernel/broker"
 	"github.com/ryanhelms/harness-router/internal/kernel/capability"
+	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
+	"github.com/ryanhelms/harness-router/internal/kernel/loader"
+	"github.com/ryanhelms/harness-router/internal/kernel/slots"
 	"github.com/ryanhelms/harness-router/internal/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 )
@@ -126,50 +132,250 @@ func (s *Server) nativeTurn(w http.ResponseWriter, r *http.Request) {
 	s.dispatchNative(w, r, turn, req, c, d, started)
 }
 
-// executor runs a local decision for one capability. Executors are plain
-// function calls on the request goroutine.
+// Built-in generators. They are internal plugins that contribute to
+// kernel.generate, so they hold every grant. ImageGenerator is the kernel's
+// image executor until the images plugin replaces it (Plan C2).
+const (
+	TextGenerator  = "text"
+	ImageGenerator = "image"
+)
+
+// kernel.generate methods.
+const (
+	generateDescribe = "describe"
+	generateRun      = "run"
+)
+
+// generateRequest is the request of a kernel.generate call. describe uses
+// only Method. A run carries the turn: the call carries the prompt label,
+// and the private label for a private decision. Handlers run in process and
+// share the request: they must not keep or change it after they return.
+type generateRequest struct {
+	Method   string
+	Turn     NativeTurn
+	Req      *ir.Request
+	Config   *config.Config
+	Decision router.Decision
+	Started  time.Time
+}
+
+// generateDescription is a describe reply: the capability the generator
+// serves and, when the gateway cannot execute that capability, the text of
+// its HTTP 409 answer for a local decision.
+type generateDescription struct {
+	Capability     string
+	GatewayRefusal string
+}
+
+// A run reply is a NativeResult. The kernel writes it to the harness.
+
+// Texts the kernel answers when the selected generator gives no result.
+const (
+	generatorRefused = "The local generator may not receive this turn. The prompt stayed with the local route."
+	generatorFailed  = "The local generator failed. The prompt stayed with the local route."
+)
+
+// generateMargin is how much longer than the text path's own budgets a run
+// may take before the kernel stops waiting for it.
+var generateMargin = time.Minute
+
+var errGenerateRequest = errors.New("ingress: not a generate request")
+
+type serverKey struct{}
+
+// serverFrom returns the Server a built-in generator runs for. The kernel
+// puts it in the run's context; only this package can read it.
+func serverFrom(ctx context.Context) (*Server, error) {
+	if s, ok := ctx.Value(serverKey{}).(*Server); ok && s != nil {
+		return s, nil
+	}
+	return nil, errors.New("ingress: generator run without a server")
+}
+
+// serveGenerate answers a built-in generator's call: describe with what,
+// and run by calling run on the Server the kernel passed in ctx.
+func serveGenerate(ctx context.Context, req any, what generateDescription, run func(context.Context, *Server, generateRequest) NativeResult) (any, error) {
+	g, ok := req.(generateRequest)
+	if !ok {
+		return nil, errGenerateRequest
+	}
+	switch g.Method {
+	case generateDescribe:
+		return what, nil
+	case generateRun:
+		s, err := serverFrom(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return run(ctx, s, g), nil
+	}
+	return nil, fmt.Errorf("ingress: unknown generate method %q", g.Method)
+}
+
+// generateText runs a local text decision through the gateway path.
+func generateText(ctx context.Context, req any) (any, error) {
+	what := generateDescription{Capability: config.TextGeneration}
+	return serveGenerate(ctx, req, what, func(ctx context.Context, s *Server, g generateRequest) NativeResult {
+		return s.nativeText(ctx, g.Req, g.Config, g.Decision, g.Started)
+	})
+}
+
+// generateImage queues a local image job.
+func generateImage(ctx context.Context, req any) (any, error) {
+	what := generateDescription{
+		Capability:     config.ImageGeneration,
+		GatewayRefusal: "Image jobs require a native harness submission with a working directory",
+	}
+	return serveGenerate(ctx, req, what, func(_ context.Context, s *Server, g generateRequest) NativeResult {
+		return s.queueImage(g.Turn, g.Req, g.Decision, g.Started)
+	})
+}
+
+// GeneratorEntries returns the loader entries of the built-in text and
+// image generators. Their Register contributes one handler each and starts
+// nothing.
+func GeneratorEntries() []loader.Entry {
+	entry := func(id string, h broker.Handler) loader.Entry {
+		return loader.Entry{ID: id, Tier: slots.Internal, Register: func(r *loader.Registrar) error {
+			return r.Contribute(kernelslots.Generate, h)
+		}}
+	}
+	return []loader.Entry{entry(TextGenerator, generateText), entry(ImageGenerator, generateImage)}
+}
+
+// executor is the generator selected for one capability: the plugin the
+// kernel calls through client, as the kernel.
 type executor struct {
-	native func(s *Server, w http.ResponseWriter, r *http.Request, turn NativeTurn, req *ir.Request, c *config.Config, d router.Decision, started time.Time)
+	plugin string
+	client *broker.Client
 	// refuseGateway, when set, is the HTTP 409 message the gateway answers
 	// for a local decision with this capability.
 	refuseGateway string
 }
 
-// newCapabilities returns the built-in executors: text and image.
-func newCapabilities() *capability.Registry[executor] {
+// Generators maps each capability to the one kernel.generate contributor
+// that serves it.
+type Generators struct {
+	reg *capability.Registry[executor]
+}
+
+// SelectGenerators asks every kernel.generate contributor of a loaded
+// registry what it serves, as the kernel, and selects one generator per
+// capability. Two generators for one capability, a describe that fails and
+// a plugin with two generators fail: the kernel could call only one of them.
+func SelectGenerators(l *loader.Loaded) (*Generators, error) {
+	reg, err := selectGenerators(l)
+	if err != nil {
+		return nil, err
+	}
+	return &Generators{reg: reg}, nil
+}
+
+// describeTimeout bounds each describe call at startup.
+const describeTimeout = 5 * time.Second
+
+func selectGenerators(l *loader.Loaded) (*capability.Registry[executor], error) {
+	kernel, ok := l.Client(slots.Kernel)
+	if !ok {
+		return nil, errors.New("ingress: no kernel client")
+	}
 	reg := capability.New[executor](config.TextGeneration)
-	for name, x := range map[string]executor{
-		config.TextGeneration: {native: (*Server).nativeText},
-		config.ImageGeneration: {
-			native: func(s *Server, w http.ResponseWriter, _ *http.Request, turn NativeTurn, req *ir.Request, _ *config.Config, d router.Decision, started time.Time) {
-				s.queueImage(w, turn, req, d, started)
-			},
-			refuseGateway: "Image jobs require a native harness submission with a working directory",
-		},
-	} {
-		if err := reg.Register(name, x); err != nil {
+	seen := map[string]bool{}
+	for _, c := range l.Registry.Contributions(kernelslots.Generate) {
+		if seen[c.Plugin] {
+			return nil, fmt.Errorf("ingress: %s contributes more than one generator", c.Plugin)
+		}
+		seen[c.Plugin] = true
+		ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
+		r, err := kernel.CallPlugin(ctx, kernelslots.Generate, c.Plugin, nil, generateRequest{Method: generateDescribe})
+		cancel()
+		if err == nil {
+			err = r.Err
+		}
+		if err != nil {
+			return nil, fmt.Errorf("ingress: describe %s: %w", c.Plugin, err)
+		}
+		what, ok := r.Value.(generateDescription)
+		if !ok {
+			return nil, fmt.Errorf("ingress: describe %s returned %T", c.Plugin, r.Value)
+		}
+		if err := reg.Register(what.Capability, executor{plugin: c.Plugin, client: kernel, refuseGateway: what.GatewayRefusal}); err != nil {
+			return nil, fmt.Errorf("ingress: %s: %w", c.Plugin, err)
+		}
+	}
+	return reg, nil
+}
+
+// UseGenerators makes s call the generators g selected. Call it before s
+// serves requests.
+func (s *Server) UseGenerators(g *Generators) { s.capabilities = g.reg }
+
+// builtin is the kernel slot table with the built-in generators. It serves
+// every Server that the composition root did not give generators: New and
+// Server literals. It is loaded once and never closed: without a span
+// consumer its broker runs nothing in the background. It is not a
+// package-level initializer because the generators refer back to it
+// through Server.execute.
+var builtin struct {
+	load, capabilities sync.Once
+	loaded             *loader.Loaded
+	registry           *capability.Registry[executor]
+}
+
+func builtinLoad() *loader.Loaded {
+	builtin.load.Do(func() {
+		entries := append([]loader.Entry{{ID: slots.Kernel, Tier: slots.Internal, Register: kernelslots.Declare}}, GeneratorEntries()...)
+		l, err := loader.Load(entries, config.Plugins{})
+		if err != nil {
 			panic(err)
 		}
+		builtin.loaded = l
+	})
+	return builtin.loaded
+}
+
+// newCapabilities selects the built-in text and image generators.
+func newCapabilities() *capability.Registry[executor] {
+	reg, err := selectGenerators(builtinLoad())
+	if err != nil {
+		panic(err)
 	}
 	return reg
 }
 
-// builtinCapabilities serves a Server built without New. It is set in init
-// because the executors refer back to it through Server.execute.
-var builtinCapabilities *capability.Registry[executor]
-
-func init() { builtinCapabilities = newCapabilities() }
+// builtinCapabilities serves a Server built without New.
+func builtinCapabilities() *capability.Registry[executor] {
+	builtin.capabilities.Do(func() { builtin.registry = newCapabilities() })
+	return builtin.registry
+}
 
 // executor finds the executor for a capability; "" means text. A Server
-// without a registry uses the built-in executors.
+// without a registry uses the built-in generators.
 func (s *Server) executor(name string) (executor, bool) {
 	if s.capabilities == nil {
-		return builtinCapabilities.Lookup(name)
+		return builtinCapabilities().Lookup(name)
 	}
 	return s.capabilities.Lookup(name)
 }
 
-// dispatchNative runs a local native decision with its capability's executor.
+// generateTimeout is how long the kernel waits for a run: longer than the
+// text path's own first-output and idle budgets, so the deadline never cuts
+// off a turn the text path would still finish.
+func (s *Server) generateTimeout() time.Duration {
+	first, idle := s.FirstOutputBudget, s.StreamIdleTimeout
+	if first <= 0 {
+		first = 120 * time.Second
+	}
+	if idle <= 0 {
+		idle = 90 * time.Second
+	}
+	return first + idle + generateMargin
+}
+
+// dispatchNative runs a local native decision on the generator selected
+// for its capability. The kernel calls only that generator, with the
+// prompt label and, for a private decision, the private label, and writes
+// the generator's result to the harness.
 func (s *Server) dispatchNative(w http.ResponseWriter, r *http.Request, turn NativeTurn, req *ir.Request, c *config.Config, d router.Decision, started time.Time) {
 	x, ok := s.executor(d.Capability)
 	if !ok {
@@ -179,26 +385,49 @@ func (s *Server) dispatchNative(w http.ResponseWriter, r *http.Request, turn Nat
 		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: "No executor for capability " + d.Capability})
 		return
 	}
-	x.native(s, w, r, turn, req, c, d, started)
+	labels := []broker.Label{broker.Prompt}
+	if d.Private || d.Tier == "private" {
+		labels = append(labels, broker.Private)
+	}
+	// The deadline lets the broker stop waiting for a generator that
+	// ignores ctx; without one it would run the handler inline.
+	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), serverKey{}, s), s.generateTimeout())
+	defer cancel()
+	got, err := x.client.CallPlugin(ctx, kernelslots.Generate, x.plugin, labels,
+		generateRequest{Method: generateRun, Turn: turn, Req: req, Config: c, Decision: d, Started: started})
+	if err == nil {
+		err = got.Err
+	}
+	result, ok := got.Value.(NativeResult)
+	switch {
+	case errors.Is(err, broker.ErrLabelDenied) || errors.Is(err, broker.ErrNoContributor):
+		// The generator never saw the turn, so the kernel records it.
+		event := decisionEvent(req, d, started)
+		event.Status, event.PrivacyBlocked = http.StatusForbidden, true
+		s.Log.Record(event)
+		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: generatorRefused})
+	case err != nil || !ok:
+		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: generatorFailed})
+	default:
+		reply(w, 200, result)
+	}
 }
 
-func (s *Server) nativeText(w http.ResponseWriter, r *http.Request, _ NativeTurn, req *ir.Request, c *config.Config, d router.Decision, started time.Time) {
+func (s *Server) nativeText(ctx context.Context, req *ir.Request, c *config.Config, d router.Decision, started time.Time) NativeResult {
 	response := &nativeResponse{headers: make(http.Header)}
-	s.execute(response, r.Context(), req, c, d, nil, started)
+	s.execute(response, ctx, req, c, d, nil, started)
 	var data ir.Object
 	if response.status != 200 || json.NewDecoder(&response.Buffer).Decode(&data) != nil {
-		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: "Local generation failed. The prompt stayed with the local route."})
-		return
+		return NativeResult{Version: 1, Action: router.Block, Text: "Local generation failed. The prompt stayed with the local route."}
 	}
 	answer := egress.Decode("chat", data)
 	if strings.TrimSpace(answer.Text) == "" || len(answer.Calls) > 0 {
-		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: "The local model did not return a standalone text answer."})
-		return
+		return NativeResult{Version: 1, Action: router.Block, Text: "The local model did not return a standalone text answer."}
 	}
-	reply(w, 200, NativeResult{Version: 1, Action: router.Local, Text: answer.Text})
+	return NativeResult{Version: 1, Action: router.Local, Text: answer.Text}
 }
 
-func (s *Server) queueImage(w http.ResponseWriter, turn NativeTurn, req *ir.Request, d router.Decision, started time.Time) {
+func (s *Server) queueImage(turn NativeTurn, req *ir.Request, d router.Decision, started time.Time) NativeResult {
 	event := decisionEvent(req, d, started)
 	event.Backend = d.SelectedCandidate
 	if turn.RequestID == "" {
@@ -223,8 +452,7 @@ func (s *Server) queueImage(w http.ResponseWriter, turn NativeTurn, req *ir.Requ
 			reason = "The local image worker cannot accept these image settings."
 		}
 		s.Log.Record(event)
-		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: reason})
-		return
+		return NativeResult{Version: 1, Action: router.Block, Text: reason}
 	}
 	event.Status = http.StatusAccepted
 	event.JobID = job.ID
@@ -234,5 +462,5 @@ func (s *Server) queueImage(w http.ResponseWriter, turn NativeTurn, req *ir.Requ
 	if link != "" {
 		msg += "\n" + link
 	}
-	reply(w, 200, NativeResult{Version: 1, Action: router.Local, Text: msg, JobID: job.ID, JobURL: link})
+	return NativeResult{Version: 1, Action: router.Local, Text: msg, JobID: job.ID, JobURL: link}
 }
