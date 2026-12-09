@@ -3,7 +3,6 @@ package config
 import (
 	"errors"
 	"fmt"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -69,37 +68,18 @@ func reservedUnavailable(id string, m Model) bool {
 	return ok && m.Capability() == Unavailable && m == g.Model()
 }
 
-// ImageWorkerCapability describes a trusted adapter's versioned wire contract.
-// Register adapters from Go at startup. YAML cannot supply a program or endpoint.
-type ImageWorkerCapability struct {
-	Version     int    `json:"version"`
-	ID          string `json:"id"`
-	Protocol    string `json:"protocol"`
-	WireModel   string `json:"wire_model"`
-	SquareSizes []int  `json:"square_sizes"`
-}
-
-func (w ImageWorkerCapability) SupportsSize(size int) bool {
-	return slices.Contains(w.SquareSizes, size)
-}
-
 type generatorCatalog struct {
 	models    map[string]GeneratorModel
 	protocols map[string]string // protocol -> capability
-	workers   map[string]ImageWorkerCapability
 }
 
 func (c generatorCatalog) clone() generatorCatalog {
-	out := generatorCatalog{models: map[string]GeneratorModel{}, protocols: map[string]string{}, workers: map[string]ImageWorkerCapability{}}
+	out := generatorCatalog{models: map[string]GeneratorModel{}, protocols: map[string]string{}}
 	for k, v := range c.models {
 		out.models[k] = v
 	}
 	for k, v := range c.protocols {
 		out.protocols[k] = v
-	}
-	for k, v := range c.workers {
-		v.SquareSizes = slices.Clone(v.SquareSizes)
-		out.workers[k] = v
 	}
 	return out
 }
@@ -130,12 +110,11 @@ func RestoreGeneratorCatalog(s GeneratorCatalog) {
 	generators.generatorCatalog = next
 }
 
+// init registers the reserved first-party generator models until C2
+// Phase 11 moves their registration behind the images plugin's build tag.
 func init() {
-	for _, d := range []ImageWorkerCapability{
-		{1, MingModelID, "ming", MingWireModel, []int{1024, 2048}},
-		{1, Flux3ModelID, "flux3", Flux3WireModel, []int{1024, 2048}},
-	} {
-		if err := RegisterImageWorker(d); err != nil {
+	for _, id := range []string{MingModelID, Flux3ModelID} {
+		if err := RegisterGeneratorModel(reservedGenerators[id]); err != nil {
 			panic(err)
 		}
 	}
@@ -181,47 +160,62 @@ func RegisteredGeneratorModel(id string) (GeneratorModel, bool) {
 	return g, ok
 }
 
-// RegisterImageWorker is a shim until images owns its sizes (C2 Phase 8): it
-// registers the generator model and keeps the worker's square sizes.
-func RegisterImageWorker(d ImageWorkerCapability) error {
-	if d.Version != 1 || !decisionModelID.MatchString(d.ID) || !workTypeID.MatchString(d.Protocol) || !ruleText(d.WireModel, 256) || len(d.SquareSizes) == 0 || len(d.SquareSizes) > 32 ||
-		slices.Contains(kernelProtocols, d.Protocol) {
-		return errors.New("invalid image worker capability")
-	}
-	d.SquareSizes = slices.Clone(d.SquareSizes)
-	slices.Sort(d.SquareSizes)
-	for i, n := range d.SquareSizes {
-		if n < 1 || n > 2048 || i > 0 && n == d.SquareSizes[i-1] {
-			return errors.New("invalid image worker sizes")
-		}
-	}
-	generators.Lock()
-	defer generators.Unlock()
-	if prior, exists := generators.workers[d.ID]; exists {
-		if reflect.DeepEqual(prior, d) {
-			return nil
-		}
-		return errors.New("image worker ID already registered")
-	}
-	if err := registerGeneratorLocked(GeneratorModel{d.ID, d.Protocol, d.WireModel, ImageGeneration}); err != nil {
-		return err
-	}
-	generators.workers[d.ID] = d
-	return nil
-}
-func ImageWorker(id string) (ImageWorkerCapability, bool) {
-	generators.RLock()
-	defer generators.RUnlock()
-	d, ok := generators.workers[id]
-	d.SquareSizes = slices.Clone(d.SquareSizes)
-	return d, ok
-}
+// ImageModel returns the configuration of the image model a linked plugin
+// registered under id.
 func ImageModel(id string) (Model, bool) {
-	d, ok := ImageWorker(id)
-	if !ok {
+	g, ok := RegisteredGeneratorModel(id)
+	if !ok || g.Capability != ImageGeneration {
 		return Model{}, false
 	}
-	return Model{Model: d.WireModel, Protocol: d.Protocol, Local: true}, true
+	return g.Model(), true
+}
+
+// ImageDescription is what a work-type summary lists as image_worker: an
+// image model's describe data. Its plugin owns the sizes; the kernel only
+// shows them.
+type ImageDescription struct {
+	Version   int    `json:"version"`
+	ID        string `json:"id"`
+	Protocol  string `json:"protocol"`
+	WireModel string `json:"wire_model"`
+	Sizes     []int  `json:"square_sizes"`
+}
+
+// imageDescriber is the hook SetImageDescriber sets. It is kept outside the
+// generator catalog, which tests snapshot and compare.
+var imageDescriber struct {
+	sync.RWMutex
+	describe func(id string) (ImageDescription, bool)
+}
+
+// SetImageDescriber sets the hook that describes a registered image model
+// for work-type summaries and returns the previous one. cmd sets it from
+// the images plugin; nil describes nothing.
+func SetImageDescriber(describe func(id string) (ImageDescription, bool)) (previous func(id string) (ImageDescription, bool)) {
+	imageDescriber.Lock()
+	defer imageDescriber.Unlock()
+	previous, imageDescriber.describe = imageDescriber.describe, describe
+	return previous
+}
+
+// DescribeImage returns the describe data of a registered image model, as
+// the hook SetImageDescriber set gives it.
+func DescribeImage(id string) (*ImageDescription, bool) {
+	if g, ok := RegisteredGeneratorModel(id); !ok || g.Capability != ImageGeneration {
+		return nil, false
+	}
+	imageDescriber.RLock()
+	describe := imageDescriber.describe
+	imageDescriber.RUnlock()
+	if describe == nil {
+		return nil, false
+	}
+	d, ok := describe(id)
+	if !ok {
+		return nil, false
+	}
+	d.Sizes = slices.Clone(d.Sizes)
+	return &d, true
 }
 
 // Capability reports what a model produces. An unknown protocol reports

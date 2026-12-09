@@ -27,7 +27,7 @@ func TestFixturesRestoreCatalog(t *testing.T) {
 			if g, ok := config.RegisteredGeneratorModel(want.ID); !ok || g != want {
 				t.Fatalf("%s: registered %v %+v", want.ID, ok, g)
 			}
-			if w, ok := config.ImageWorker(want.ID); !ok || !slices.Equal(w.SquareSizes, []int{1024, 2048}) {
+			if w, ok := config.DescribeImage(want.ID); !ok || !slices.Equal(w.Sizes, []int{1024, 2048}) {
 				t.Fatalf("%s: worker %v %+v", want.ID, ok, w)
 			}
 			if m, ok := config.ImageModel(want.ID); !ok || m.Capability() != config.ImageGeneration {

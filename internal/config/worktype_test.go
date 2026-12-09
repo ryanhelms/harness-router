@@ -99,14 +99,18 @@ func linkImageFixtures(t *testing.T) {
 	t.Helper()
 	before := SnapshotGeneratorCatalog()
 	t.Cleanup(func() { RestoreGeneratorCatalog(before) })
-	for _, d := range []ImageWorkerCapability{
-		{Version: 1, ID: MingModelID, Protocol: "ming", WireModel: MingWireModel, SquareSizes: []int{1024, 2048}},
-		{Version: 1, ID: Flux3ModelID, Protocol: "flux3", WireModel: Flux3WireModel, SquareSizes: []int{1024, 2048}},
+	describe := map[string]ImageDescription{}
+	for _, d := range []ImageDescription{
+		{Version: 1, ID: MingModelID, Protocol: "ming", WireModel: MingWireModel, Sizes: []int{1024, 2048}},
+		{Version: 1, ID: Flux3ModelID, Protocol: "flux3", WireModel: Flux3WireModel, Sizes: []int{1024, 2048}},
 	} {
-		if err := RegisterImageWorker(d); err != nil {
+		if err := RegisterGeneratorModel(GeneratorModel{d.ID, d.Protocol, d.WireModel, ImageGeneration}); err != nil {
 			t.Fatalf("register image fixture %s: %v", d.ID, err)
 		}
+		describe[d.ID] = d
 	}
+	previous := SetImageDescriber(func(id string) (ImageDescription, bool) { d, ok := describe[id]; return d, ok })
+	t.Cleanup(func() { SetImageDescriber(previous) })
 }
 
 func TestWorkTypeWorkerCapabilitiesAndRegistration(t *testing.T) {

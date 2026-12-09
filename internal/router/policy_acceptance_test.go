@@ -12,16 +12,16 @@ import (
 )
 
 func TestWorkerPreviewRegistryAndOutputIntent(t *testing.T) {
-	third := config.ImageWorkerCapability{Version: 1, ID: "trusted/third-test", Protocol: "testworker", WireModel: "test/model", SquareSizes: []int{512, 1024}}
-	if err := config.RegisterImageWorker(third); err != nil {
+	third := config.GeneratorModel{ID: "trusted/third-test", Protocol: "testworker", WireModel: "test/model", Capability: config.ImageGeneration}
+	if err := config.RegisterGeneratorModel(third); err != nil {
 		t.Fatal(err)
 	}
-	if err := config.RegisterImageWorker(third); err != nil {
+	if err := config.RegisterGeneratorModel(third); err != nil {
 		t.Fatal("same registration should be idempotent", err)
 	}
 	invalid := third
-	invalid.Version = 10
-	if config.RegisterImageWorker(invalid) == nil {
+	invalid.ID, invalid.Protocol = "trusted/third-invalid", "chat"
+	if config.RegisterGeneratorModel(invalid) == nil {
 		t.Fatal("unsupported worker protocol")
 	}
 	// The preview and size cases moved with the image logic to

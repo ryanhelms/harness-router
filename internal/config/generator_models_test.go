@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"reflect"
 	"slices"
@@ -74,6 +75,7 @@ decision_models: [local]
 }
 
 func TestReservedModelUnavailable(t *testing.T) {
+	linkImageFixtures(t) // a describer that would list sizes, were the models linked
 	unlinkGenerators(t)
 	s, home, _ := routingFixture(t, reservedConfig(""))
 	c := s.Load()
@@ -82,7 +84,7 @@ func TestReservedModelUnavailable(t *testing.T) {
 		if !ok || m.Capability() != Unavailable || m.DecisionOnly() {
 			t.Fatalf("%s: kept=%v capability=%q", id, ok, m.Capability())
 		}
-		if _, ok := ImageWorker(id); ok {
+		if _, ok := DescribeImage(id); ok {
 			t.Fatalf("%s: an unlinked model has an image worker", id)
 		}
 	}
@@ -283,5 +285,43 @@ func TestDecisionOnlyUnchangedByUnavailable(t *testing.T) {
 	}
 	if (Model{Protocol: "chta"}).Capability() != TextGeneration {
 		t.Fatal("an unknown protocol must stay a text model so validation rejects it")
+	}
+}
+
+// The work-type summary still lists image_worker with square_sizes for
+// ming and flux3, filled from the describer cmd sets (C2 Phase 8), and
+// /api/work-types and config get keep their output.
+func TestWorkTypeSummaryKeepsImageWorker(t *testing.T) {
+	linkImageFixtures(t)
+	s, home, _ := routingFixture(t, reservedConfig(""))
+	snap, err := s.WorkTypesFor(home, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Models []struct {
+			ID          string          `json:"id"`
+			ImageWorker json.RawMessage `json:"image_worker"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		MingModelID:  `{"version":1,"id":"mlx/ming","protocol":"ming","wire_model":"amarck/Ming-Image-0.2-Design-MLX","square_sizes":[1024,2048]}`,
+		Flux3ModelID: `{"version":1,"id":"mlx/flux3-klein","protocol":"flux3","wire_model":"VisualInference/FLUX-3-Image-Klein-MLX-8bit","square_sizes":[1024,2048]}`,
+	}
+	for _, m := range out.Models {
+		if w, image := want[m.ID]; image != (m.ImageWorker != nil) || image && string(m.ImageWorker) != w {
+			t.Errorf("%s: image_worker %s, want %s", m.ID, m.ImageWorker, w)
+		}
+		delete(want, m.ID)
+	}
+	if len(want) != 0 {
+		t.Fatalf("summary is missing %v", want)
 	}
 }

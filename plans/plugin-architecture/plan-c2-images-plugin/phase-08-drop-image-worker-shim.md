@@ -1,7 +1,7 @@
 ---
 phase: 8
 title: "drop-image-worker-shim"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: [7]
