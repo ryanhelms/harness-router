@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:contracts/demo.v1",
+  "description": "Golden input: a contract that refers to common and data.",
+  "$defs": {
+    "DescribeReply": {
+      "description": "The reply to describe.",
+      "type": "object",
+      "properties": {
+        "thing": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Thing" },
+        "event": { "$ref": "urn:harness-router:schema:0.1:data#/$defs/Event" },
+        "job": {
+          "type": "object",
+          "properties": {
+            "id": { "type": "string", "maxLength": 64 },
+            "url": { "type": "string", "maxLength": 256 }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "local": { "$ref": "#/$defs/Labels" }
+      },
+      "required": ["thing", "local"],
+      "additionalProperties": false
+    },
+    "Labels": {
+      "type": "array",
+      "maxItems": 2,
+      "items": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Color" }
+    }
+  }
+}

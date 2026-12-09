@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:data",
+  "description": "Golden input: a second package that refers to common.",
+  "$defs": {
+    "Event": {
+      "description": "An event.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+        "mode": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Mode" },
+        "extensions": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Bag" },
+        "value": {
+          "$ref": "urn:harness-router:schema:0.1:common#/$defs/Any",
+          "description": "A required value of any JSON type."
+        }
+      },
+      "required": ["status", "value"],
+      "additionalProperties": false
+    }
+  }
+}
