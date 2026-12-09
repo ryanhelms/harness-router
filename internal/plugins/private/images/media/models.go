@@ -69,6 +69,10 @@ func validCapability(w WorkerCapability) (WorkerCapability, error) {
 	return w, nil
 }
 
+// Worker returns the descriptor media holds for id: a local worker or a
+// registered adapter. The images admitter reads square sizes from it.
+func Worker(id string) (WorkerCapability, bool) { return worker(id) }
+
 // worker returns the descriptor media holds for id.
 func worker(id string) (WorkerCapability, bool) {
 	workers.RLock()

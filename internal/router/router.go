@@ -47,8 +47,9 @@ type Decision struct {
 	Extensions map[string]json.RawMessage `json:"extensions,omitempty"`
 }
 
-// imagesNamespace is the Extensions key for image routing data. The helpers
-// below are temporary: the images plugin owns this namespace from C2 Phase 7.
+// imagesNamespace is the Extensions key of the images plugin. The router
+// keeps read access for MarshalJSON's top-level image_size and
+// worker_readiness keys and for ingress; the images admitter writes it.
 const imagesNamespace = "images"
 
 // imagesExtension is the part of Extensions["images"] the router reads. The
@@ -77,8 +78,22 @@ func (d Decision) WorkerReadiness() string { return d.imagesExtension().WorkerRe
 // key already in that object. It copies the Extensions map first, because
 // decisions are passed by value and copies share it.
 func (d *Decision) MergeImagesExtension(fields map[string]any) error {
+	raw := make(map[string]json.RawMessage, len(fields))
+	for k, v := range fields {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		raw[k] = b
+	}
+	return d.mergeExtension(imagesNamespace, raw)
+}
+
+// mergeExtension sets keys in Extensions[namespace] and keeps every other key
+// already in that object, on a copy of the Extensions map.
+func (d *Decision) mergeExtension(namespace string, fields map[string]json.RawMessage) error {
 	obj := map[string]json.RawMessage{}
-	if raw, ok := d.Extensions[imagesNamespace]; ok {
+	if raw, ok := d.Extensions[namespace]; ok {
 		if err := json.Unmarshal(raw, &obj); err != nil {
 			return err
 		}
@@ -87,11 +102,7 @@ func (d *Decision) MergeImagesExtension(fields map[string]any) error {
 		}
 	}
 	for k, v := range fields {
-		b, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		obj[k] = b
+		obj[k] = v
 	}
 	b, err := json.Marshal(obj)
 	if err != nil {
@@ -101,7 +112,7 @@ func (d *Decision) MergeImagesExtension(fields map[string]any) error {
 	for k, v := range d.Extensions {
 		ext[k] = v
 	}
-	ext[imagesNamespace] = b
+	ext[namespace] = b
 	d.Extensions = ext
 	return nil
 }
@@ -124,15 +135,99 @@ type session struct {
 	Private              bool
 	Expires              time.Time
 }
+
+// Admission is what an admitter decides for one enabled work type.
+type Admission struct {
+	// Candidates the turn may use, in the order given. None: the work type
+	// is not eligible for this turn.
+	Candidates []string
+	// Readiness is "unknown" for a preview that did not check workers.
+	Readiness string
+	// DeclineTurn stops work-type routing: the router keeps the decision it
+	// had, such as for a prompt that is too long.
+	DeclineTurn bool
+	// Extension is a JSON object merged into Extensions[Namespace()]. The
+	// router keeps it on a preview, and on a routed decision only from the
+	// admission of the selected chain.
+	Extension json.RawMessage
+}
+
+// Admitter decides which candidates of a work type with a non-text
+// capability a turn may use. The router has already dropped candidates
+// that are not local or have another capability, so an unavailable model
+// never reaches an admitter. A non-text capability with no admitter is
+// ineligible: its work types route as if they were absent.
+//
+// After the vote the router admits the ordered chain once more, selected
+// candidate first, and keeps the candidates and extension of that call.
+type Admitter interface {
+	// Namespace is the Extensions key the admitter writes: its plugin ID.
+	Namespace() string
+	Admit(ctx context.Context, r *ir.Request, d Decision, preview bool, w config.WorkType, candidates []string) (Admission, error)
+}
+
+// AdmitterFactory returns an admitter whose non-preview admissions use
+// ready to check that a model can run now. With a nil ready, nothing runs:
+// a non-preview admission keeps no candidates.
+type AdmitterFactory func(ready func(model string) bool) Admitter
+
+var admitters = struct {
+	sync.RWMutex
+	byCapability map[string]AdmitterFactory
+}{byCapability: map[string]AdmitterFactory{}}
+
+// SetAdmitter sets the admitter of a non-text capability, or removes it when
+// f is nil, and returns a function that restores the previous one. The
+// composition root sets it; tests restore it.
+func SetAdmitter(capability string, f AdmitterFactory) (restore func()) {
+	admitters.Lock()
+	defer admitters.Unlock()
+	prev, had := admitters.byCapability[capability]
+	if f == nil {
+		delete(admitters.byCapability, capability)
+	} else {
+		admitters.byCapability[capability] = f
+	}
+	return func() {
+		admitters.Lock()
+		defer admitters.Unlock()
+		if had {
+			admitters.byCapability[capability] = prev
+		} else {
+			delete(admitters.byCapability, capability)
+		}
+	}
+}
+
+// Admitters returns the set admitters, bound to ready. New seeds an engine
+// with Admitters(nil), which suits previews; an engine that routes turns
+// for execution sets Admitters(ready) with its worker queue's check.
+func Admitters(ready func(model string) bool) map[string]Admitter {
+	admitters.RLock()
+	defer admitters.RUnlock()
+	out := make(map[string]Admitter, len(admitters.byCapability))
+	for capability, f := range admitters.byCapability {
+		if a := f(ready); a != nil {
+			out[capability] = a
+		}
+	}
+	return out
+}
+
 type Engine struct {
-	Available       func(string, config.Model) bool
+	// Admitters holds the admitter of each non-text capability.
+	Admitters map[string]Admitter
+	// available simulates installed models for the evaluator; nil allows all.
+	available       func(string) bool
 	Client          Classifier
 	mu              sync.Mutex
 	sessions        map[string]session
 	RemoteDecisions atomic.Uint64
 }
 
-func New(c Classifier) *Engine   { return &Engine{Client: c, sessions: make(map[string]session)} }
+func New(c Classifier) *Engine {
+	return &Engine{Client: c, Admitters: Admitters(nil), sessions: make(map[string]session)}
+}
 func scope(r *ir.Request) string { return r.Harness + "\x00" + r.Cwd }
 func (e *Engine) Commit(r *ir.Request, d Decision, backend, id string, cache int) {
 	if backend == "" {

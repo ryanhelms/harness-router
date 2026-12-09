@@ -24,7 +24,10 @@ import (
 
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/ingress"
+	"github.com/ryanhelms/harness-router/internal/kernel/host"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images"
 	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
+	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"gopkg.in/yaml.v3"
 )
@@ -99,9 +102,12 @@ func nativeImageReceipt(t *testing.T, modelID string, failRender bool) {
 	api := ingress.New(policy, home, "scoped-bearer", log)
 	api.Media.Close()
 	api.Media = queue
-	api.Engine.Available = func(id string, m config.Model) bool {
-		return m.Capability() != config.ImageGeneration || queue.ReadyFor(id)
-	}
+	// cmd sets the images admitter at startup; this test links it itself
+	// and binds it to the replacement queue.
+	defer router.SetAdmitter(config.ImageGeneration, func(ready func(string) bool) router.Admitter {
+		return host.Admitter(images.ID, images.Admitter{Ready: ready}.Admit)
+	})()
+	api.Engine.Admitters = router.Admitters(queue.ReadyFor)
 	api.UI.WithExecution(api.Engine, queue, api.Token)
 	defer api.Close()
 	defer finish()

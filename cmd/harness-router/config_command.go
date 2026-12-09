@@ -229,9 +229,7 @@ func tryConfigPrompt(ctx context.Context, home string, cfg *config.Config, cwd s
 	engine := router.New(client)
 	worker := media.New(home)
 	defer worker.Close()
-	engine.Available = func(id string, m config.Model) bool {
-		return m.Capability() != config.ImageGeneration || worker.ReadyFor(id)
-	}
+	engine.Admitters = router.Admitters(worker.ReadyFor)
 	d := engine.Route(ctx, cfg, turn)
 	matched := ""
 	for _, rule := range cfg.Rules {
