@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/config/configtest"
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"net/http"
 	"net/http/httptest"
@@ -82,6 +83,7 @@ func TestWorkTypePreferenceUsesTypedWireAndEligibleFallback(t *testing.T) {
 }
 
 func TestImageWorkTypesRejectUnsupportedAndMetaTasksBeforeVoting(t *testing.T) {
+	configtest.RegisterImageFixtures(t)
 	c := nativeConfig()
 	c.Models[config.MingModelID] = config.MingModel()
 	c.WorkTypes = []config.WorkType{{ID: "art", Name: "Art", Description: "Create an illustration", Capability: config.ImageGeneration, Enabled: true, Candidates: []config.WorkCandidate{{Model: config.MingModelID}}}}

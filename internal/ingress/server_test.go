@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/config/configtest"
 	"github.com/ryanhelms/harness-router/internal/ingress"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"gopkg.in/yaml.v3"
@@ -340,6 +341,7 @@ func fixtureAttest(t testing.TB, home string) {
 }
 
 func TestTextGatewayModelListIncludesOnlyReachableTextIDs(t *testing.T) {
+	configtest.RegisterImageFixtures(t)
 	models := map[string]config.Model{
 		"text":             backend("http://127.0.0.1:11434", "ollama"),
 		"voter":            {URL: "http://127.0.0.1:11434", Protocol: "systemone", Model: "tev1:4b", Local: true},

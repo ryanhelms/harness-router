@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "add-image-test-fixtures"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: [2]

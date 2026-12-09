@@ -92,7 +92,25 @@ func TestWorkTypesScopeMergesAndLegacyEdits(t *testing.T) {
 		t.Fatal("stale save succeeded")
 	}
 }
+
+// linkImageFixtures is configtest.RegisterImageFixtures for this package,
+// which cannot import configtest (import cycle). Keep the two in step.
+func linkImageFixtures(t *testing.T) {
+	t.Helper()
+	before := SnapshotGeneratorCatalog()
+	t.Cleanup(func() { RestoreGeneratorCatalog(before) })
+	for _, d := range []ImageWorkerCapability{
+		{Version: 1, ID: MingModelID, Protocol: "ming", WireModel: MingWireModel, SquareSizes: []int{1024, 2048}},
+		{Version: 1, ID: Flux3ModelID, Protocol: "flux3", WireModel: Flux3WireModel, SquareSizes: []int{1024, 2048}},
+	} {
+		if err := RegisterImageWorker(d); err != nil {
+			t.Fatalf("register image fixture %s: %v", d.ID, err)
+		}
+	}
+}
+
 func TestWorkTypeWorkerCapabilitiesAndRegistration(t *testing.T) {
+	linkImageFixtures(t)
 	s, home, _ := routingFixture(t, systemOneSetupFixture())
 	if err := CompleteSetup(home, "", Model{}, func(c *Config) error { return c.Validate() }); err != nil {
 		t.Fatal(err)
