@@ -78,15 +78,27 @@ func (m *Manager) runWorker(ctx context.Context, r Request, out io.Writer) error
 	}
 	return m.renderWarm(ctx, r, out)
 }
-func (m *Manager) installed(id string) bool {
-	if b := extension(id); b != nil {
-		return b.Ready(m.home)
+func (m *Manager) installed(id string) bool { return installed(m.home, id) }
+
+// Ready returns the check Manager.ReadyFor runs for the router home, without
+// a job queue: whether id is a known worker that is installed and verified.
+// CLI commands that only route use it.
+func Ready(home string) func(id string) bool {
+	return func(id string) bool {
+		_, known := worker(id)
+		return known && installed(home, id)
 	}
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || !filepath.IsAbs(m.home) {
+}
+
+func installed(home, id string) bool {
+	if b := extension(id); b != nil {
+		return b.Ready(home)
+	}
+	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" || !filepath.IsAbs(home) {
 		return false
 	}
 	w, ok := localWorkers[id]
-	return ok && w.installed(filepath.Join(m.home, "media"))
+	return ok && w.installed(filepath.Join(home, "media"))
 }
 
 func (w workerLayout) installed(base string) bool {

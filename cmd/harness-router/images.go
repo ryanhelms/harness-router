@@ -1,3 +1,5 @@
+//go:build !no_images
+
 package main
 
 import (
@@ -8,6 +10,7 @@ import (
 	"slices"
 
 	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images"
 	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 )
 
@@ -28,15 +31,20 @@ func enableImages(home string, args []string) error {
 		return errors.New("usage: harness-router enable-images [--model ming|flux3]")
 	}
 
-	worker := media.New(home)
-	defer worker.Close()
-	return selectImageWorker(home, selected, worker.ReadyFor)
+	return selectImageWorker(home, selected, imageReadiness(home))
 }
+
+// imageReadiness reports which image workers can run in home. CLI commands
+// route with it; they never start the job queue.
+func imageReadiness(home string) func(model string) bool { return media.Ready(home) }
 
 func selectImageWorker(home, selection string, ready func(string) bool) error {
 	store, err := load(home)
 	if err != nil {
 		return err
+	}
+	if slices.Contains(store.Load().Plugins.Disabled, images.ID) {
+		return errors.New("the images plugin is turned off: remove images from plugins.disabled in config.yaml first")
 	}
 	if !store.Load().SetupVerified() {
 		return config.ErrSetupRequired

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/config/configtest"
 	"github.com/ryanhelms/harness-router/internal/ir"
 )
 
@@ -52,7 +53,11 @@ func setTestAdmitter(t *testing.T, a Admitter) {
 	t.Cleanup(SetAdmitter(config.ImageGeneration, func(func(string) bool) Admitter { return a }))
 }
 
-func imageTextFixture() *config.Config {
+// imageTextFixture registers the ming fixture for the test, so it does not
+// depend on the images plugin.
+func imageTextFixture(t *testing.T) *config.Config {
+	t.Helper()
+	configtest.RegisterImageFixtures(t)
 	c := workFixture()
 	c.Models["art-model"] = config.Model{Model: "art", Protocol: "ollama", URL: "http://127.0.0.1:11434", Local: true}
 	art := config.WorkType{ID: "art", Name: "Art", Description: "Draw a picture", Capability: config.ImageGeneration, Enabled: true, Candidates: []config.WorkCandidate{{Model: config.MingModelID}}}
@@ -75,8 +80,8 @@ func TestNoAdmitterIneligible(t *testing.T) {
 		asked = append(asked, ids)
 		return config.WorkScores{Matches: map[string]float64{"translate": .98, "summarize": .1}}, nil
 	})
-	with := imageTextFixture()
-	without := imageTextFixture()
+	with := imageTextFixture(t)
+	without := imageTextFixture(t)
 	without.WorkTypes = without.WorkTypes[1:]
 	for _, prompt := range []string{"Translate hello into German.", "Draw a fox."} {
 		e := New(vote)
@@ -106,7 +111,7 @@ func TestNoAdmitterIneligible(t *testing.T) {
 	}
 	// An image-only config never reaches a voter.
 	asked = nil
-	only := imageTextFixture()
+	only := imageTextFixture(t)
 	only.WorkTypes = only.WorkTypes[:1]
 	if d := New(vote).Route(context.Background(), only, newTurn(t, "Draw a fox.")); d.Destination != Provider || len(asked) != 0 || len(d.EligibleModels) != 0 {
 		t.Fatalf("image-only decision %+v, asked %v", d, asked)
@@ -117,7 +122,7 @@ func TestNoAdmitterIneligible(t *testing.T) {
 // a work type left with none is still admitted once (with an empty, non-nil
 // list), and a decline keeps the decision the router had.
 func TestAdmitterSeesOnlyFilteredCandidatesAndDecline(t *testing.T) {
-	c := imageTextFixture()
+	c := imageTextFixture(t)
 	remote := config.MingModel()
 	remote.Local = false
 	c.Models["remote-ming"] = remote
@@ -175,7 +180,7 @@ func TestAdmitterSeesOnlyFilteredCandidatesAndDecline(t *testing.T) {
 // first. A preference can select a later candidate, and the second
 // admission narrows the chain and eligible models and sets the extension.
 func TestAdmitterReadmitsSelectedChain(t *testing.T) {
-	c := imageTextFixture()
+	c := imageTextFixture(t)
 	c.WorkTypes = c.WorkTypes[:1]
 	c.Models[config.Flux3ModelID] = config.Flux3Model()
 	c.WorkTypes[0].Candidates = []config.WorkCandidate{{Model: config.MingModelID}, {Model: config.Flux3ModelID, Preference: "Typography."}}
@@ -218,7 +223,7 @@ func TestAdmitterReadmitsSelectedChain(t *testing.T) {
 // readiness gives the pending-readiness reason. A routed turn keeps no
 // extension from the first admissions when the vote does not decide.
 func TestAdmitterPreviewReadiness(t *testing.T) {
-	c := imageTextFixture()
+	c := imageTextFixture(t)
 	c.WorkTypes = c.WorkTypes[:1]
 	setTestAdmitter(t, admitAll(nil))
 	p := PreviewRules(c, newTurn(t, "Draw a fox."))
