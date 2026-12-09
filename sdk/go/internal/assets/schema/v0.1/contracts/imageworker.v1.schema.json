@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:contracts/imageworker.v1",
+  "description": "imageworker.v1: a local image worker, contributed to images.worker. Each method is a pair of $defs, <Method>Request and <Method>Reply. Only the slot's owner calls it. render carries the prompt label, and the private label on private turns.",
+  "$defs": {
+    "ModelID": {
+      "description": "The worker's model ID in the policy's model catalog.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,255}$"
+    },
+    "Size": {
+      "description": "The side of a square image in pixels.",
+      "type": "integer",
+      "minimum": 64,
+      "maximum": 8192
+    },
+    "DescribeRequest": {
+      "description": "describe takes no parameters.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "DescribeReply": {
+      "description": "The worker's model, as the catalog lists it.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/ModelID" },
+        "protocol": {
+          "description": "The model's protocol, such as ming or flux3.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "wire_model": {
+          "description": "The model name the worker loads.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "square_sizes": {
+          "description": "The square sizes the worker renders. render refuses any other size with invalid.",
+          "type": "array",
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/Size" }
+        }
+      },
+      "required": ["id", "protocol", "wire_model", "square_sizes"],
+      "additionalProperties": false
+    },
+    "ReadyRequest": {
+      "description": "ready takes no parameters.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "ReadyReply": {
+      "description": "Whether the worker is installed and can render now.",
+      "type": "object",
+      "properties": {
+        "ready": { "type": "boolean" }
+      },
+      "required": ["ready"],
+      "additionalProperties": false
+    },
+    "RenderRequest": {
+      "description": "One image to render.",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "description": "The image prompt.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12288
+        },
+        "size": { "$ref": "#/$defs/Size" },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "model": {
+          "$ref": "#/$defs/ModelID",
+          "description": "The worker to use, when one contributor serves several. A contributor serving one worker may leave it unchecked."
+        }
+      },
+      "required": ["prompt", "size", "seed"],
+      "additionalProperties": false
+    },
+    "RenderErrorCode": {
+      "description": "Why render failed. queue_full: no room for another job. conflict: the request clashes with an earlier one. invalid: the worker cannot accept these settings, such as an unsupported size. unavailable: the worker is not installed or cannot run now.",
+      "type": "string",
+      "enum": ["queue_full", "conflict", "invalid", "unavailable"]
+    },
+    "RenderError": {
+      "type": "object",
+      "properties": {
+        "code": { "$ref": "#/$defs/RenderErrorCode" },
+        "message": {
+          "description": "Text for logs and the user, such as local image queue is full. It must not repeat the prompt.",
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "required": ["code"],
+      "additionalProperties": false
+    },
+    "RenderReply": {
+      "description": "Exactly one of png and error.",
+      "type": "object",
+      "properties": {
+        "png": {
+          "description": "The PNG image as standard base64: at most 32 MiB once decoded.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 44739244
+        },
+        "error": { "$ref": "#/$defs/RenderError" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

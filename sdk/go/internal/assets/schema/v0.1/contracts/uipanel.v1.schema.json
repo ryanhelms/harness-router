@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:contracts/uipanel.v1",
+  "description": "uipanel.v1: a dashboard panel, contributed to kernel.ui.panel. Each method is a pair of $defs, <Method>Request and <Method>Reply. The schema holds the panel's metadata only. In process, the contribution also supplies the asset files and an HTTP handler; Plan D adds a method to fetch assets from a plugin process.",
+  "$defs": {
+    "AssetName": {
+      "description": "A file the dashboard serves at /plugins/<plugin-id>/<name>. Flat names only: no directories.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+    },
+    "DescribeRequest": {
+      "description": "describe takes no parameters.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "DescribeReply": {
+      "description": "The panel's metadata.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The panel's ID, unique within its plugin.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,62}$"
+        },
+        "title": {
+          "description": "The panel's title in the dashboard.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "element": {
+          "description": "The custom element the module script defines. It must contain a hyphen.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9]{0,31}-[a-z0-9-]{1,62}$"
+        },
+        "module": {
+          "$ref": "#/$defs/AssetName",
+          "description": "The asset the dashboard loads as a module script. It must be in assets."
+        },
+        "assets": {
+          "description": "Every file the dashboard may serve for the panel. Other paths return 404.",
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/AssetName" }
+        },
+        "receipt_read": {
+          "description": "The panel accepts kernel-minted receipts: a GET with a valid receipt and no session reaches the handler, read-only, for one resource.",
+          "type": "boolean"
+        }
+      },
+      "required": ["id", "title", "element", "module", "assets"],
+      "additionalProperties": false
+    }
+  }
+}

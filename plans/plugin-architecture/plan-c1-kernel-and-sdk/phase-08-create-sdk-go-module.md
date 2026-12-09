@@ -1,7 +1,7 @@
 ---
 phase: 8
 title: "create-sdk-go-module"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: [5, 6]

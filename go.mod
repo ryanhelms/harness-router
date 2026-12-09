@@ -6,6 +6,7 @@ toolchain go1.27.3
 
 require (
 	github.com/pelletier/go-toml/v2 v2.2.3
+	github.com/ryanhelms/harness-router/sdk/go v0.0.0
 	golang.org/x/sys v0.31.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.36.3
@@ -22,3 +23,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.8.2 // indirect
 )
+
+replace github.com/ryanhelms/harness-router/sdk/go => ./sdk/go
