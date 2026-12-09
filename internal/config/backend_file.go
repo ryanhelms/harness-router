@@ -12,12 +12,9 @@ import (
 	"time"
 )
 
-// fileBackend stores the policy as home/config.yaml. It reproduces
-// setupTransaction: decision-setup.lock, the resolved symlink target, the
-// fresh-state recheck and atomicChecked writes at mode 0600.
-//
-// TODO(plan-b phase 4): setup.go's beginSetup and unchanged() duplicate this
-// logic until setupTransaction is rebuilt on Tx.
+// fileBackend stores the policy as home/config.yaml. Its transactions hold
+// decision-setup.lock, pin the resolved symlink target, recheck the stored
+// bytes and fresh state, and write with atomicChecked at mode 0600.
 type fileBackend struct {
 	home string
 }
@@ -73,7 +70,7 @@ func (b *fileBackend) Write(ctx context.Context, k Key, raw []byte, expect strin
 	return Document{Raw: bytes.Clone(raw), Revision: revision(raw)}, nil
 }
 
-// Begin is setup.go's beginSetup.
+// Begin takes decision-setup.lock and reads the document it guards.
 func (b *fileBackend) Begin(ctx context.Context, k Key) (_ Tx, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -143,7 +140,7 @@ func (t *fileTx) Check() error {
 	return t.unchanged()
 }
 
-// unchanged is setup.go's setupTransaction.unchanged.
+// unchanged reports whether the target, bytes and fresh state still match Begin.
 func (t *fileTx) unchanged() error {
 	actual, err := filepath.EvalSymlinks(t.path)
 	if t.fresh {

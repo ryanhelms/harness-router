@@ -130,69 +130,32 @@ func CheckSetupReceipt(home string, c *Config) error {
 	return nil
 }
 
-// setupTransaction serializes CLI and dashboard verification. Recheck the
-// original config contents and symlink target immediately before publishing.
+// setupTransaction serializes CLI and dashboard verification. It wraps the
+// backend's Tx, which holds decision-setup.lock and rechecks the stored policy
+// before each write. The setup receipt stays local, under home.
 type setupTransaction struct {
-	home, configPath, target string
-	raw                      []byte
-	fresh                    bool
-	lock                     *os.File
+	Tx
+	home string
+
+	// Read-only view for the editors until plan-b phase 5 moves them onto Tx:
+	// the document as Begin read it, the Tx as the lock, the file the Tx
+	// writes. Setup itself uses only the Tx.
+	raw    []byte
+	fresh  bool
+	lock   io.Closer
+	target string
 }
 
-func beginSetup(home string) (tx *setupTransaction, err error) {
-	if err := os.MkdirAll(home, 0700); err != nil {
-		return nil, err
-	}
-	lock, err := os.OpenFile(filepath.Join(home, "decision-setup.lock"), os.O_CREATE|os.O_RDWR, 0600)
+func beginSetup(home string) (*setupTransaction, error) {
+	tx, err := FileBackend(home).Begin(context.Background(), PolicyKey)
 	if err != nil {
 		return nil, err
 	}
-	defer func() {
-		if err != nil {
-			lock.Close()
-		}
-	}()
-	if err = lockDecisionSetup(lock); err != nil {
-		return nil, err
-	}
-	root, err := filepath.EvalSymlinks(home)
-	if err != nil {
-		return nil, err
-	}
-	tx = &setupTransaction{home: home, configPath: filepath.Join(root, "config.yaml"), lock: lock}
-	tx.target, err = filepath.EvalSymlinks(tx.configPath)
-	if os.IsNotExist(err) {
-		tx.target = tx.configPath
-	} else if err != nil {
-		return nil, err
-	}
-	tx.raw, err = os.ReadFile(tx.target)
-	tx.fresh = os.IsNotExist(err)
-	if err != nil && !tx.fresh {
-		return nil, err
-	}
-	return tx, nil
+	return &setupTransaction{Tx: tx, home: home, raw: tx.Raw(), fresh: tx.Fresh(), lock: tx, target: tx.(*fileTx).target}, nil
 }
 
-func (t *setupTransaction) unchanged() error {
-	actual, err := filepath.EvalSymlinks(t.configPath)
-	if t.fresh {
-		if os.IsNotExist(err) {
-			if _, err = os.Lstat(t.configPath); os.IsNotExist(err) {
-				return nil
-			}
-		}
-		return ErrRoutingConflict
-	}
-	if err != nil || actual != t.target {
-		return ErrRoutingConflict
-	}
-	b, err := os.ReadFile(t.target)
-	if err != nil || !bytes.Equal(b, t.raw) {
-		return ErrRoutingConflict
-	}
-	return nil
-}
+// unchanged is Tx.Check, kept for the editors until plan-b phase 5.
+func (t *setupTransaction) unchanged() error { return t.Check() }
 
 func (t *setupTransaction) publish(previous, candidate *Config, encoded []byte) error {
 	path := filepath.Join(t.home, SetupFile)
@@ -204,8 +167,9 @@ func (t *setupTransaction) publish(previous, candidate *Config, encoded []byte) 
 		}
 		return atomicChecked(path, append(b, '\n'), 0600, check)
 	}
-	if bytes.Equal(t.raw, encoded) && !t.fresh {
-		return writeProof(record, t.unchanged)
+	// Check before committing: after Commit, Raw describes the new policy.
+	if bytes.Equal(t.Raw(), encoded) && !t.Fresh() {
+		return writeProof(record, t.Check)
 	}
 
 	var prior []byte
@@ -229,10 +193,10 @@ func (t *setupTransaction) publish(previous, candidate *Config, encoded []byte) 
 	if previous != nil && CheckSetupReceipt(t.home, previous) == nil {
 		bridge.PriorFingerprint = setupFingerprint(previous)
 	}
-	if err := writeProof(bridge, t.unchanged); err != nil {
+	if err := writeProof(bridge, t.Check); err != nil {
 		return err
 	}
-	if err := atomicChecked(t.target, encoded, 0600, t.unchanged); err != nil {
+	if err := t.Commit(context.Background(), encoded); err != nil {
 		if prior != nil {
 			return errors.Join(err, Atomic(path, prior, 0600))
 		}
@@ -256,26 +220,26 @@ func PrepareDashboard(home string, ensureToken func() error) error {
 	if err != nil {
 		return err
 	}
-	defer tx.lock.Close()
-	if !tx.fresh {
-		if _, err = decodeConfig(tx.raw); err != nil {
+	defer tx.Close()
+	if !tx.Fresh() {
+		if _, err = decodeConfig(tx.Raw()); err != nil {
 			return err
 		}
 	}
-	if err = tx.unchanged(); err != nil {
+	if err = tx.Check(); err != nil {
 		return err
 	}
 	if err = ensureToken(); err != nil {
 		return err
 	}
-	if !tx.fresh {
-		return tx.unchanged()
+	if !tx.Fresh() {
+		return tx.Check()
 	}
 	raw, err := yaml.Marshal(Unconfigured())
 	if err != nil {
 		return err
 	}
-	return atomicChecked(tx.target, raw, 0600, tx.unchanged)
+	return tx.Commit(context.Background(), raw)
 }
 
 // CompleteSetup retains CLI re-verification semantics: an explicitly
@@ -288,10 +252,10 @@ func CompleteSetup(home, selectedID string, selected Model, verify func(*Config)
 	if err != nil {
 		return err
 	}
-	defer tx.lock.Close()
+	defer tx.Close()
 	var base, c *Config
 	var encoded []byte
-	if tx.fresh {
+	if tx.Fresh() {
 		if selectedID == "" || selected == (Model{}) {
 			return errors.New("select a decision provider to create this model definition")
 		}
@@ -303,18 +267,18 @@ func CompleteSetup(home, selectedID string, selected Model, verify func(*Config)
 		}
 		encoded, err = yaml.Marshal(c)
 	} else {
-		base, err = decodeConfig(tx.raw)
+		base, err = decodeConfig(tx.Raw())
 		if err != nil {
 			return err
 		}
 		if selectedID == "" {
-			c, encoded = base, tx.raw
+			c, encoded = base, tx.Raw()
 		} else {
 			p := DecisionPolicy{Models: []string{selectedID}, MinConfidence: base.Confidence, TimeoutMS: base.DecisionTimeout}
 			if selected != (Model{}) {
 				p.Definitions = map[string]Model{selectedID: selected}
 			}
-			c, encoded, err = buildDecisionPolicy(tx.raw, base, p, decodeConfig, false)
+			c, encoded, err = buildDecisionPolicy(tx.Raw(), base, p, decodeConfig, false)
 		}
 	}
 	if err != nil {
@@ -323,7 +287,7 @@ func CompleteSetup(home, selectedID string, selected Model, verify func(*Config)
 	if err = c.ValidateDecisionSelection(); err != nil {
 		return err
 	}
-	if err = tx.unchanged(); err != nil {
+	if err = tx.Check(); err != nil {
 		return err
 	}
 	if CheckSetupReceipt(home, c) == nil {

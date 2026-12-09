@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -313,5 +315,133 @@ func TestFreshSetupHasNoImplicitGenerationBackend(t *testing.T) {
 	}
 	if _, err := s.SaveRoutingFor(home, "", snap.Revision, snap.RoutingSettings); err != nil {
 		t.Fatal("empty generation tier round-trip failed", err)
+	}
+}
+
+func readSetupRecord(t *testing.T, home string) setupRecord {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(home, SetupFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r setupRecord
+	if err = json.Unmarshal(raw, &r); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// readOnlyPolicyDir moves config.yaml behind a symlink into a directory that
+// refuses new files, so the policy rename fails while the receipt beside the
+// symlink can still be written.
+func readOnlyPolicyDir(t *testing.T, home string) {
+	t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs POSIX permissions and a non-root user")
+	}
+	dir := filepath.Join(home, "linked")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(home, "config.yaml"), filepath.Join(dir, "config.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(dir, "config.yaml"), filepath.Join(home, "config.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0700) })
+}
+
+func TestSetupPublishUnchangedPolicyWritesOnlyReceipt(t *testing.T) {
+	s, home, path := routingFixture(t, systemOneSetupFixture())
+	before := agePolicy(t, path)
+	if err := CompleteSetup(home, "", Model{}, func(*Config) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	requireSameFile(t, path, before, []byte(systemOneSetupFixture()))
+	r := readSetupRecord(t, home)
+	if r.Fingerprint != setupFingerprint(s.Load()) || r.PriorFingerprint != "" || r.VerifiedAt.IsZero() {
+		t.Fatalf("unexpected receipt %+v", r)
+	}
+}
+
+func TestSetupPublishChangedPolicyCompactsReceipt(t *testing.T) {
+	s, home, path := routingFixture(t, systemOneSetupFixture())
+	if err := CompleteSetup(home, "", Model{}, func(*Config) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	previous := setupFingerprint(s.Load())
+	candidate := Model{URL: "https://new.invalid/v1", Model: "candidate", Protocol: "systemone"}
+	if err := CompleteSetup(home, "candidate", candidate, func(*Config) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(path)
+	if bytes.Equal(raw, []byte(systemOneSetupFixture())) {
+		t.Fatal("changed selection did not write the policy")
+	}
+	if err := s.Reload(home); err != nil || !s.Load().SetupVerified() {
+		t.Fatal("new selection is not verified", err)
+	}
+	r := readSetupRecord(t, home)
+	if r.Fingerprint != setupFingerprint(s.Load()) || r.Fingerprint == previous || r.PriorFingerprint != "" {
+		t.Fatalf("receipt was not compacted to the new policy: %+v", r)
+	}
+}
+
+func TestSetupPublishPolicyFailureRestoresPriorReceipt(t *testing.T) {
+	s, home, _ := routingFixture(t, systemOneSetupFixture())
+	if err := CompleteSetup(home, "", Model{}, func(*Config) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	receipt := filepath.Join(home, SetupFile)
+	prior, err := os.ReadFile(receipt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Age the receipt so any rewrite shows as a new mtime. Inode numbers can be
+	// reused at once on Linux, so file identity cannot prove a rewrite.
+	aged := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err = os.Chtimes(receipt, aged, aged); err != nil {
+		t.Fatal(err)
+	}
+	readOnlyPolicyDir(t, home)
+	candidate := Model{URL: "https://new.invalid/v1", Model: "candidate", Protocol: "systemone"}
+	if err = CompleteSetup(home, "candidate", candidate, func(*Config) error { return nil }); !errors.Is(err, fs.ErrPermission) {
+		t.Fatal("policy write into a read-only directory:", err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(home, "config.yaml"))
+	if string(raw) != systemOneSetupFixture() {
+		t.Fatal("failed publish changed the policy")
+	}
+	after, err := os.ReadFile(receipt)
+	if err != nil || !bytes.Equal(after, prior) {
+		t.Fatal("failed publish did not restore the prior receipt", err)
+	}
+	// The bridge receipt was written before the policy, then rolled back.
+	if afterInfo, err := os.Stat(receipt); err != nil || afterInfo.ModTime().Equal(aged) {
+		t.Fatal("receipt was not rewritten before the policy write", err)
+	}
+	if err = s.Reload(home); err != nil || !s.Load().SetupVerified() {
+		t.Fatal("failed publish disabled the verified policy", err)
+	}
+}
+
+func TestSetupPublishPolicyFailureRemovesNewReceipt(t *testing.T) {
+	_, home, _ := routingFixture(t, systemOneSetupFixture())
+	readOnlyPolicyDir(t, home)
+	candidate := Model{URL: "https://new.invalid/v1", Model: "candidate", Protocol: "systemone"}
+	// Only the policy write, after the bridge receipt, can be refused this way.
+	if err := CompleteSetup(home, "candidate", candidate, func(*Config) error { return nil }); !errors.Is(err, fs.ErrPermission) {
+		t.Fatal("policy write into a read-only directory:", err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(home, "config.yaml"))
+	if string(raw) != systemOneSetupFixture() {
+		t.Fatal("failed publish changed the policy")
+	}
+	if _, err := os.Lstat(filepath.Join(home, SetupFile)); !os.IsNotExist(err) {
+		t.Fatal("failed publish left a receipt with no prior one", err)
 	}
 }
