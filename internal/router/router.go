@@ -43,6 +43,9 @@ type Decision struct {
 	Private           bool        `json:"private"`
 	SchemaValid       bool        `json:"schema_valid"`
 	Chain             []string    `json:"chain"`
+	// Extensions carries plugin data keyed by namespace. Telemetry sanitizes it
+	// when recorded; private decisions record none.
+	Extensions map[string]json.RawMessage `json:"extensions,omitempty"`
 }
 type session struct {
 	Backend, Tier, Scope string
