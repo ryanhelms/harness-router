@@ -40,7 +40,7 @@ func TestCompletedImageJobAgreesAcrossReceiptAndCLIOperation(t *testing.T) {
 	}
 	const size = 64
 	model := "fixture/receipt-" + config.Random()[:12]
-	if err := media.RegisterWorker(config.ImageWorkerCapability{Version: 1, ID: model, Protocol: "receiptfixture", WireModel: "fixture/receipt", SquareSizes: []int{size}}, receiptWorker{}); err != nil {
+	if err := media.RegisterWorker(media.WorkerCapability{Version: 1, ID: model, Protocol: "receiptfixture", WireModel: "fixture/receipt", SquareSizes: []int{size}}, receiptWorker{}); err != nil {
 		t.Fatal(err)
 	}
 	api, routing := system(t, map[string]config.Model{"worker": backend("http://127.0.0.1:1", "chat")}, "worker")

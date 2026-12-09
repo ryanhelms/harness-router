@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
 	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"gopkg.in/yaml.v3"
 )
 
@@ -214,6 +216,19 @@ func TestPluginsChangeNeedsRestart(t *testing.T) {
 	for _, tc := range differ {
 		if samePlugins(tc.a, tc.b) {
 			t.Errorf("%+v and %+v are the same", tc.a, tc.b)
+		}
+	}
+}
+
+// The images plugin's descriptors equal the kernel catalog's entries for
+// ming and flux3, sizes included, so routing and job validation agree.
+func TestImagesDescriptorsMatchKernelCatalog(t *testing.T) {
+	for _, w := range media.LocalWorkers() {
+		if g, ok := config.RegisteredGeneratorModel(w.ID); !ok || g != imageGeneratorModel(w) {
+			t.Fatalf("%s: catalog has %v %+v, images has %+v", w.ID, ok, g, imageGeneratorModel(w))
+		}
+		if c, ok := config.ImageWorker(w.ID); !ok || !reflect.DeepEqual(c, config.ImageWorkerCapability(w)) {
+			t.Fatalf("%s: catalog worker %v %+v, images worker %+v", w.ID, ok, c, w)
 		}
 	}
 }

@@ -13,8 +13,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/ryanhelms/harness-router/internal/config"
 )
 
 const mingRevision = "167212531758b9eabe443fdddc548c11d2281e22"
@@ -27,8 +25,8 @@ type workerLayout struct {
 }
 
 var localWorkers = map[string]workerLayout{
-	config.MingModelID:  {name: "ming", revision: mingRevision, envDir: "venv", scratch: "tmp", index: "index.json", modelDirs: []string{"ming_mlx"}},
-	config.Flux3ModelID: {name: "flux3", revision: flux3Revision, envDir: "flux3-venv", scratch: "flux3-tmp", index: "config.json", modelDirs: []string{"transformer", "text_encoder", "vae"}},
+	MingModelID:  {name: "ming", revision: mingRevision, envDir: "venv", scratch: "tmp", index: "index.json", modelDirs: []string{"ming_mlx"}},
+	Flux3ModelID: {name: "flux3", revision: flux3Revision, envDir: "flux3-venv", scratch: "flux3-tmp", index: "config.json", modelDirs: []string{"transformer", "text_encoder", "vae"}},
 }
 
 // WorkerBackend is a reviewed Go adapter. Its capability descriptor exposes
@@ -43,7 +41,10 @@ var extensionWorkers = struct {
 	byID map[string]WorkerBackend
 }{byID: map[string]WorkerBackend{}}
 
-func RegisterWorker(cap config.ImageWorkerCapability, backend WorkerBackend) error {
+// RegisterWorker adds a trusted adapter under its own ID. It refuses the
+// first-party IDs and an ID already registered. The kernel's model catalog
+// is not changed: the composition root registers the model there.
+func RegisterWorker(cap WorkerCapability, backend WorkerBackend) error {
 	if backend == nil {
 		return errors.New("worker backend is required")
 	}
@@ -52,9 +53,16 @@ func RegisterWorker(cap config.ImageWorkerCapability, backend WorkerBackend) err
 	if _, exists := localWorkers[cap.ID]; exists || extensionWorkers.byID[cap.ID] != nil {
 		return ErrConflict
 	}
-	if err := config.RegisterImageWorker(cap); err != nil {
+	cap, err := validCapability(cap)
+	if err != nil {
 		return err
 	}
+	workers.Lock()
+	defer workers.Unlock()
+	if _, exists := workers.byID[cap.ID]; exists {
+		return ErrConflict
+	}
+	workers.byID[cap.ID] = cap
 	extensionWorkers.byID[cap.ID] = backend
 	return nil
 }

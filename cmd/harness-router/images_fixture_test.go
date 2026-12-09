@@ -428,10 +428,15 @@ func loadHome(home string) error {
 
 func registerFakeImageWorkersOnce() {
 	registerFakeImage.Do(func() {
-		for _, c := range []config.ImageWorkerCapability{
+		for _, c := range []media.WorkerCapability{
 			{Version: 1, ID: fakeImageID, Protocol: "fakeimg", WireModel: "test/fake-image-wire", SquareSizes: []int{1024, 2048}},
 			{Version: 1, ID: fakeImageSmallID, Protocol: "fakeimg", WireModel: "test/fake-image-small-wire", SquareSizes: []int{1024}},
 		} {
+			// media.RegisterWorker no longer registers the model with the
+			// kernel catalog; the fake registers in both.
+			if err := config.RegisterImageWorker(config.ImageWorkerCapability(c)); err != nil {
+				panic(err)
+			}
 			if err := media.RegisterWorker(c, fakeImage); err != nil {
 				panic(err)
 			}
