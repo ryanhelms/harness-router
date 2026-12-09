@@ -24,13 +24,11 @@ type WorkScore struct {
 	Score    float64 `json:"score"`
 }
 type Decision struct {
-	WorkerReadiness   string      `json:"worker_readiness,omitempty"`
 	LeadingScores     []WorkScore `json:"leading_scores,omitempty"`
 	WorkType          string      `json:"work_type,omitempty"`
 	Capability        string      `json:"capability,omitempty"`
 	SelectedCandidate string      `json:"selected_candidate,omitempty"`
 	EligibleModels    []string    `json:"eligible_models,omitempty"`
-	ImageSize         int         `json:"image_size,omitempty"`
 	Destination       string      `json:"destination,omitempty"`
 	Stage             string      `json:"stage"`
 	Tier              string      `json:"tier"`
@@ -47,6 +45,78 @@ type Decision struct {
 	// when recorded; private decisions record none.
 	Extensions map[string]json.RawMessage `json:"extensions,omitempty"`
 }
+
+// imagesNamespace is the Extensions key for image routing data. The helpers
+// below are temporary: the images plugin owns this namespace from C2 Phase 7.
+const imagesNamespace = "images"
+
+// imagesExtension is the part of Extensions["images"] the router reads. The
+// object may hold other keys (Phase 4 adds job_id); reading ignores them.
+type imagesExtension struct {
+	Size            int    `json:"size,omitempty"`
+	WorkerReadiness string `json:"worker_readiness,omitempty"`
+}
+
+func (d Decision) imagesExtension() imagesExtension {
+	var x imagesExtension
+	if raw, ok := d.Extensions[imagesNamespace]; ok {
+		_ = json.Unmarshal(raw, &x)
+	}
+	return x
+}
+
+// ImageSize is the square image size chosen for an image decision, or 0.
+func (d Decision) ImageSize() int { return d.imagesExtension().Size }
+
+// WorkerReadiness is "unknown" when a preview could not check image workers,
+// otherwise "".
+func (d Decision) WorkerReadiness() string { return d.imagesExtension().WorkerReadiness }
+
+// MergeImagesExtension sets keys in Extensions["images"] and keeps every other
+// key already in that object. It copies the Extensions map first, because
+// decisions are passed by value and copies share it.
+func (d *Decision) MergeImagesExtension(fields map[string]any) error {
+	obj := map[string]json.RawMessage{}
+	if raw, ok := d.Extensions[imagesNamespace]; ok {
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return err
+		}
+		if obj == nil {
+			obj = map[string]json.RawMessage{}
+		}
+	}
+	for k, v := range fields {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+		obj[k] = b
+	}
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return err
+	}
+	ext := make(map[string]json.RawMessage, len(d.Extensions)+1)
+	for k, v := range d.Extensions {
+		ext[k] = v
+	}
+	ext[imagesNamespace] = b
+	d.Extensions = ext
+	return nil
+}
+
+// MarshalJSON keeps the top-level image_size and worker_readiness keys that
+// /_router/test-route clients read, now sourced from Extensions["images"].
+func (d Decision) MarshalJSON() ([]byte, error) {
+	type plain Decision
+	x := d.imagesExtension()
+	return json.Marshal(struct {
+		plain
+		ImageSize       int    `json:"image_size,omitempty"`
+		WorkerReadiness string `json:"worker_readiness,omitempty"`
+	}{plain(d), x.Size, x.WorkerReadiness})
+}
+
 type session struct {
 	Backend, Tier, Scope string
 	Cache                int

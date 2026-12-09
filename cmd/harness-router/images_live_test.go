@@ -47,7 +47,7 @@ func TestLiveImageWorkType(t *testing.T) {
 		}
 		d := e.Route(context.Background(), c, req)
 		t.Logf("%q -> %s %s (%.3f, %.0f ms)", tc.prompt, d.Destination, d.SelectedCandidate, d.Confidence, d.DecisionMS)
-		if d.Destination != tc.action || tc.action == router.Local && (d.SelectedCandidate != config.MingModelID || d.ImageSize != 1024) {
+		if d.Destination != tc.action || tc.action == router.Local && (d.SelectedCandidate != config.MingModelID || d.ImageSize() != 1024) {
 			t.Errorf("unexpected decision: %+v", d)
 		}
 	}

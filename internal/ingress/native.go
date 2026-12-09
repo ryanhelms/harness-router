@@ -436,7 +436,7 @@ func (s *Server) queueImage(turn NativeTurn, req *ir.Request, d router.Decision,
 	}
 	key := sha256.Sum256([]byte(turn.Harness + "\x00" + turn.RequestID))
 	job, err := s.Media.Submit(req.Cwd, media.Request{
-		Prompt: turn.Prompt, Size: d.ImageSize, Seed: int64(binary.BigEndian.Uint32(key[:4])), IdempotencyKey: hex.EncodeToString(key[:]),
+		Prompt: turn.Prompt, Size: d.ImageSize(), Seed: int64(binary.BigEndian.Uint32(key[:4])), IdempotencyKey: hex.EncodeToString(key[:]),
 		WorkType: d.WorkType, Model: d.SelectedCandidate, Candidates: d.Chain, Harness: turn.Harness, Reason: d.MetadataReason(),
 	})
 	if err != nil {
