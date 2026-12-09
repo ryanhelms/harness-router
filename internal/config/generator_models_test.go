@@ -75,6 +75,7 @@ decision_models: [local]
 }
 
 func TestReservedModelUnavailable(t *testing.T) {
+	linkImageFixtures(t) // a describer that would list sizes, were the models linked
 	unlinkGenerators(t)
 	s, home, _ := routingFixture(t, reservedConfig(""))
 	c := s.Load()
