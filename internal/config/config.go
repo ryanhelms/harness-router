@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -272,7 +273,7 @@ func (c *Config) ValidateDecisionSelection() error {
 type Store struct {
 	atomic.Pointer[Config]
 	mu      sync.Mutex // Serialize configuration publication with disk reloads and editor saves.
-	backend Backend    // nil stores the policy as home/config.yaml
+	backend Backend    // nil uses FileBackend(home)
 }
 
 // Backend returns the store's policy backend. A zero-value Store, as the CLI
@@ -308,10 +309,11 @@ func (s *Store) Reload(home string) (err error) {
 			s.revokeActiveSetup()
 		}
 	}()
-	b, e := os.ReadFile(filepath.Join(home, "config.yaml"))
+	doc, e := s.Backend(home).Read(context.Background(), PolicyKey)
 	if e != nil {
 		return e
 	}
+	b := doc.Raw
 	c, e := decodeConfig(b)
 	if e != nil {
 		return e

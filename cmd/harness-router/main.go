@@ -413,35 +413,58 @@ func serve(ctx context.Context, home string, args []string) error {
 	}
 	return e
 }
+
+// watch reloads the store when its policy backend reports a change or the
+// setup receipt changes on disk.
 func watch(ctx context.Context, s *config.Store, home string) {
-	paths := []string{filepath.Join(home, "config.yaml"), filepath.Join(home, config.SetupFile)}
-	last := make([]os.FileInfo, len(paths))
-	for i, path := range paths {
-		last[i], _ = os.Stat(path)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	watchChanges(ctx, s.Backend(home), filepath.Join(home, config.SetupFile), ticker.C, func() {
+		if err := s.Reload(home); err != nil {
+			fmt.Fprintln(os.Stderr, "config reload:", err)
+		}
+	})
+}
+
+// watchChanges calls reload once for each policy change the backend reports
+// and once for each change to the receipt file. The receipt is not a backend
+// key, so it keeps a stat poll on each tick. A receipt change already present when a
+// policy change arrives shares that reload.
+func watchChanges(ctx context.Context, b config.Backend, receipt string, tick <-chan time.Time, reload func()) {
+	changes, err := b.Watch(ctx, config.PolicyKey)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "config watch:", err)
+		changes = nil
 	}
-	timer := time.NewTicker(time.Second)
-	defer timer.Stop()
+	last, _ := os.Stat(receipt)
+	receiptChanged := func() bool {
+		now, _ := os.Stat(receipt)
+		changed := statChanged(last, now)
+		last = now
+		return changed
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-timer.C:
-			changed := false
-			for i, path := range paths {
-				now, _ := os.Stat(path)
-				before := last[i]
-				if (now == nil) != (before == nil) || (now != nil && before != nil && (!os.SameFile(before, now) || before.ModTime() != now.ModTime() || before.Size() != now.Size())) {
-					changed = true
-				}
-				last[i] = now
+		case _, ok := <-changes:
+			if !ok {
+				changes = nil
+				continue
 			}
-			if changed {
-				if err := s.Reload(home); err != nil {
-					fmt.Fprintln(os.Stderr, "config reload:", err)
-				}
+			receiptChanged()
+			reload()
+		case <-tick:
+			if receiptChanged() {
+				reload()
 			}
 		}
 	}
+}
+
+// statChanged compares presence, file identity, modification time and size.
+func statChanged(before, now os.FileInfo) bool {
+	return (now == nil) != (before == nil) || (now != nil && before != nil && (!os.SameFile(before, now) || before.ModTime() != now.ModTime() || before.Size() != now.Size()))
 }
 
 func devUIOption(args []string) (string, error) {
