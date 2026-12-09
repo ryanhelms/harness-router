@@ -136,13 +136,6 @@ func CheckSetupReceipt(home string, c *Config) error {
 type setupTransaction struct {
 	Tx
 	home string
-
-	// Read-only view for the decision editor until it moves onto Tx: the
-	// document as Begin read it and the Tx as the lock. Setup itself uses
-	// only the Tx.
-	raw   []byte
-	fresh bool
-	lock  io.Closer
 }
 
 // beginSetup opens a setup transaction on b. The receipt stays under home
@@ -152,11 +145,8 @@ func beginSetup(b Backend, home string) (*setupTransaction, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &setupTransaction{Tx: tx, home: home, raw: tx.Raw(), fresh: tx.Fresh(), lock: tx}, nil
+	return &setupTransaction{Tx: tx, home: home}, nil
 }
-
-// unchanged is Tx.Check, kept for the editors until plan-b phase 5.
-func (t *setupTransaction) unchanged() error { return t.Check() }
 
 func (t *setupTransaction) publish(previous, candidate *Config, encoded []byte) error {
 	path := filepath.Join(t.home, SetupFile)

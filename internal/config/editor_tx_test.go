@@ -202,7 +202,7 @@ func verifiedStore(t *testing.T) (*Store, string, []byte) {
 }
 
 // txEditors are the editors that read and commit through Store.Backend.
-var txEditors = []string{"SaveRouting", "SaveRuleEdits", "SaveWorkTypesFor", "EditPolicy"}
+var txEditors = []string{"SaveRouting", "SaveRuleEdits", "SaveWorkTypesFor", "EditPolicy", "SaveDecisionPolicy"}
 
 // A backend that always loses the race turns every save into a conflict that
 // publishes nothing and leaves the receipt, the local file and the policy alone.
@@ -290,6 +290,14 @@ func editorReads(s *Store, home, expected string) map[string]func() (string, err
 		"EditPolicyPreview": func() (string, error) {
 			r, err := s.EditPolicy(home, "global", home, expected, PolicyDraft{Rules: []Rule{}}, false, nil, nil)
 			return r.Revision, err
+		},
+		"DecisionPolicyView": func() (string, error) {
+			v, err := s.DecisionPolicyView(home)
+			return v.Revision, err
+		},
+		"PreviewDecisionPolicy": func() (string, error) {
+			_, err := s.PreviewDecisionPolicy(home, expected, DecisionPolicy{Models: []string{"voter"}, MinConfidence: .5, TimeoutMS: 1000})
+			return expected, err
 		},
 		"RulesView": func() (string, error) {
 			v, err := s.RulesView(home, "global", home)
@@ -418,6 +426,9 @@ func decisionSaves(s *Store, home, expected string, verified *int) map[string]fu
 		"EditPolicy": func() error {
 			_, err := s.EditPolicy(home, "global", home, expected, PolicyDraft{Decision: &p}, true, verify, nil)
 			return err
+		},
+		"SaveDecisionPolicy": func() error {
+			return s.SaveDecisionPolicy(home, expected, p, verify, nil)
 		},
 	}
 }

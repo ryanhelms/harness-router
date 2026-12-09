@@ -6,7 +6,6 @@ import (
 	"maps"
 	"math"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -52,7 +51,7 @@ type DecisionPolicySnapshot struct {
 func (s *Store) DecisionPolicyView(home string) (DecisionPolicySnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	raw, err := s.readPolicy(home)
 	if os.IsNotExist(err) {
 		c := Unconfigured()
 		return DecisionPolicySnapshot{Revision: UnconfiguredRevision, RoutingMode: "provider_first", DecisionModels: []string{}, AvailableModels: []DecisionModelSummary{}, MinConfidence: c.Confidence, WorkTypeMargin: c.WorkTypeMargin, DecisionTimeout: c.DecisionTimeout}, nil
@@ -98,16 +97,16 @@ func (s *Store) SaveDecisionPolicy(home, expectedRevision string, p DecisionPoli
 	if verify == nil {
 		return ErrDecisionVerification
 	}
-	tx, err := beginSetup(FileBackend(home), home)
+	tx, err := beginSetup(s.Backend(home), home)
 	if err != nil {
 		return err
 	}
-	defer tx.lock.Close()
-	base, c, encoded, err := s.decisionDraft(tx.raw, tx.fresh, expectedRevision, p)
+	defer tx.Close()
+	base, c, encoded, err := s.decisionDraft(tx.Raw(), tx.Fresh(), expectedRevision, p)
 	if err != nil {
 		return err
 	}
-	if err = tx.unchanged(); err != nil {
+	if err = tx.Check(); err != nil {
 		return err
 	}
 	if verify(c) != nil {
@@ -117,7 +116,7 @@ func (s *Store) SaveDecisionPolicy(home, expectedRevision string, p DecisionPoli
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err = tx.unchanged(); err != nil {
+	if err = tx.Check(); err != nil {
 		return err
 	}
 	if persistCredentials != nil {
@@ -140,7 +139,7 @@ func (s *Store) SaveDecisionPolicy(home, expectedRevision string, p DecisionPoli
 func (s *Store) PreviewDecisionPolicy(home, expected string, p DecisionPolicy) (*Config, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	raw, err := os.ReadFile(filepath.Join(home, "config.yaml"))
+	raw, err := s.readPolicy(home)
 	fresh := os.IsNotExist(err)
 	if err != nil && !fresh {
 		return nil, err
