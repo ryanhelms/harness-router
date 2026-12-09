@@ -98,7 +98,7 @@ func (s *Store) SaveDecisionPolicy(home, expectedRevision string, p DecisionPoli
 	if verify == nil {
 		return ErrDecisionVerification
 	}
-	tx, err := beginSetup(home)
+	tx, err := beginSetup(FileBackend(home), home)
 	if err != nil {
 		return err
 	}

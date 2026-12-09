@@ -202,7 +202,7 @@ func verifiedStore(t *testing.T) (*Store, string, []byte) {
 }
 
 // txEditors are the editors that read and commit through Store.Backend.
-var txEditors = []string{"SaveRouting", "SaveRuleEdits", "SaveWorkTypesFor"}
+var txEditors = []string{"SaveRouting", "SaveRuleEdits", "SaveWorkTypesFor", "EditPolicy"}
 
 // A backend that always loses the race turns every save into a conflict that
 // publishes nothing and leaves the receipt, the local file and the policy alone.
@@ -287,6 +287,10 @@ func editorReads(s *Store, home, expected string) map[string]func() (string, err
 			_, err := s.WorkTypePolicy(home, "", expected)
 			return expected, err
 		},
+		"EditPolicyPreview": func() (string, error) {
+			r, err := s.EditPolicy(home, "global", home, expected, PolicyDraft{Rules: []Rule{}}, false, nil, nil)
+			return r.Revision, err
+		},
 		"RulesView": func() (string, error) {
 			v, err := s.RulesView(home, "global", home)
 			return v.Revision, err
@@ -364,6 +368,10 @@ func editorChanges(t *testing.T, s *Store, home, expected string) map[string]fun
 			v, err := s.SaveWorkTypesFor(home, "", expected, []WorkType{textWork("backend")})
 			return v.Revision, err
 		},
+		"EditPolicy": func() (string, error) {
+			r, err := s.EditPolicy(home, "global", home, expected, PolicyDraft{WorkTypes: []WorkType{textWork("backend")}}, true, nil, nil)
+			return r.Revision, err
+		},
 	}
 }
 
@@ -396,6 +404,77 @@ func TestEditorsCommitThroughBackend(t *testing.T) {
 			}
 			if p, err := os.ReadFile(filepath.Join(home, SetupFile)); err != nil || !bytes.Equal(p, proof) {
 				t.Fatal("a policy edit changed the setup receipt", err)
+			}
+		})
+	}
+}
+
+// decisionSaves runs each decision editor with a draft that changes the
+// decision policy and passes verification.
+func decisionSaves(s *Store, home, expected string, verified *int) map[string]func() error {
+	p := DecisionPolicy{Models: []string{"voter"}, MinConfidence: .61, TimeoutMS: 1500}
+	verify := func(*Config) error { *verified++; return nil }
+	return map[string]func() error{
+		"EditPolicy": func() error {
+			_, err := s.EditPolicy(home, "global", home, expected, PolicyDraft{Decision: &p}, true, verify, nil)
+			return err
+		},
+	}
+}
+
+// A backend that always conflicts makes a verified decision save return
+// ErrRoutingConflict and leaves the receipt and the active policy untouched.
+func TestDecisionSavesReportBackendConflict(t *testing.T) {
+	for name := range decisionSaves(nil, "", "", nil) {
+		t.Run(name, func(t *testing.T) {
+			s, home, raw := verifiedStore(t)
+			b := &fakeBackend{raw: raw, conflict: true}
+			s.backend = b
+			proof, err := os.ReadFile(filepath.Join(home, SetupFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			active := s.Load()
+			verified := 0
+			if err := decisionSaves(s, home, revision(raw), &verified)[name](); !errors.Is(err, ErrRoutingConflict) {
+				t.Fatalf("decision save through a conflicting backend = %v, want ErrRoutingConflict", err)
+			}
+			if begins, _, commits, writes := b.counts(); begins != 1 || commits != 0 || writes != 0 {
+				t.Fatalf("decision save: %d Begin, %d Commit, %d Write; want 1, 0, 0", begins, commits, writes)
+			}
+			requireUntouched(t, s, home, active, raw, proof)
+			if !s.Load().SetupVerified() {
+				t.Fatal("a refused decision save revoked setup")
+			}
+		})
+	}
+}
+
+// A verified decision save commits the policy through the backend and keeps
+// the receipt local, matching the committed policy.
+func TestDecisionSavesCommitThroughBackend(t *testing.T) {
+	for name := range decisionSaves(nil, "", "", nil) {
+		t.Run(name, func(t *testing.T) {
+			s, home, raw := verifiedStore(t)
+			b := &fakeBackend{raw: raw}
+			s.backend = b
+			verified := 0
+			if err := decisionSaves(s, home, revision(raw), &verified)[name](); err != nil || verified != 1 {
+				t.Fatalf("decision save = %v after %d verifications", err, verified)
+			}
+			if begins, _, commits, writes := b.counts(); begins != 1 || commits != 1 || writes != 0 {
+				t.Fatalf("decision save: %d Begin, %d Commit, %d Write; want 1, 1, 0", begins, commits, writes)
+			}
+			committed := b.Raw()
+			active := s.Load()
+			if bytes.Equal(committed, raw) || active.Revision() != revision(committed) || !active.SetupVerified() || active.Confidence != .61 {
+				t.Fatal("the decision save did not publish the verified policy it committed")
+			}
+			if err := CheckSetupReceipt(home, active); err != nil {
+				t.Fatal("the local receipt does not cover the committed policy", err)
+			}
+			if c, err := os.ReadFile(filepath.Join(home, "config.yaml")); err != nil || !bytes.Equal(c, raw) {
+				t.Fatal("a save through the backend wrote config.yaml", err)
 			}
 		})
 	}
