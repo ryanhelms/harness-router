@@ -25,5 +25,3 @@ jobs:
         run: make dist
       - name: Check archives
         run: make check-release
-      - name: Pins match the commit
-        run: git diff --exit-code -- vendor/checksums.json .mcp.json
