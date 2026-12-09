@@ -1,7 +1,7 @@
 ---
 phase: 10
 title: "add-testkit-and-example"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [9]
