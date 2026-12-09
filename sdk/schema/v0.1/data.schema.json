@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:data",
+  "description": "Versioned data types the kernel host converts kernel types into. They hold only fields a public contract uses, never a request body, a credential or a path outside the turn's workspace. Later minor versions may add optional fields.",
+  "$defs": {
+    "Extensions": {
+      "description": "Plugin data keyed by namespace (a plugin ID). Each value is a JSON value of at most 4096 bytes once compacted. The kernel enforces the key pattern ^[a-z][a-z0-9-]{0,62}$ and the size when it records an event, and drops entries that fail.",
+      "type": "object"
+    },
+    "Request": {
+      "description": "Request v1: the turn a contract acts on.",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "description": "The turn's prompt text. Calls that carry it carry the prompt label.",
+          "type": "string"
+        },
+        "harness": {
+          "description": "The harness that sent the turn, such as claude-code or codex.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "cwd": {
+          "description": "The turn's working directory: the workspace itself. Calls that carry it carry the workspace-path label.",
+          "type": "string",
+          "maxLength": 4096
+        },
+        "request_id": {
+          "description": "The harness's request ID, when it sent one. Contracts use it for idempotency.",
+          "type": "string",
+          "maxLength": 256
+        },
+        "has_attachments": {
+          "description": "The turn carried attachments. Their content is not included.",
+          "type": "boolean"
+        }
+      },
+      "required": ["prompt", "harness", "cwd"],
+      "additionalProperties": false
+    },
+    "Decision": {
+      "description": "Decision v1: the routing decision a contract acts on.",
+      "type": "object",
+      "properties": {
+        "capability": {
+          "description": "The capability the decision selected, such as text.generate or image.generate.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}[.][a-z][a-z0-9-]{0,31}$"
+        },
+        "work_type": {
+          "description": "The work type the decision matched, or empty.",
+          "type": "string",
+          "maxLength": 128
+        },
+        "selected_candidate": {
+          "description": "The model ID the decision selected.",
+          "type": "string",
+          "maxLength": 256
+        },
+        "chain": {
+          "description": "The candidate model IDs, in order.",
+          "type": "array",
+          "maxItems": 32,
+          "items": { "type": "string", "maxLength": 256 }
+        },
+        "reason": {
+          "description": "The decision's reason as shown to the user.",
+          "type": "string",
+          "maxLength": 1024
+        },
+        "private": {
+          "description": "The turn is private. Calls about it carry the private label.",
+          "type": "boolean"
+        },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      },
+      "required": ["capability", "selected_candidate", "private"],
+      "additionalProperties": false
+    },
+    "Event": {
+      "description": "Event v1: what a plugin records through its host. The kernel adds the ID, time, harness, workspace and decision fields.",
+      "type": "object",
+      "properties": {
+        "status": {
+          "description": "The outcome as an HTTP status code, such as 202 for an accepted job.",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "work_type": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "selected_model": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "duration_ms": {
+          "type": "number",
+          "minimum": 0
+        },
+        "extensions": { "$ref": "#/$defs/Extensions" }
+      },
+      "required": ["status"],
+      "additionalProperties": false
+    }
+  }
+}

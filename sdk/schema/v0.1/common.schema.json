@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:common",
+  "description": "Types every Harness Router SDK shares: the plugin manifest, trust and slot vocabulary, errors, and the messages of the plugin protocol (openrpc.json). An object with properties is closed (additionalProperties false). A schema with no type accepts any JSON value.",
+  "$defs": {
+    "SchemaVersion": {
+      "description": "The SDK schema minor version a plugin or host implements.",
+      "type": "string",
+      "const": "0.1"
+    },
+    "PluginID": {
+      "description": "A plugin ID. It is the owner prefix of the plugin's slots and its extension namespace. The ID kernel is reserved; the loader refuses it.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "SlotID": {
+      "description": "A slot ID: the owner's plugin ID, a dot, then the slot's name, such as images.worker or kernel.generate.",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9-]{0,62}[.][a-z][a-z0-9.-]{0,63}$"
+    },
+    "ContractID": {
+      "description": "A public contract name and major version, such as imageworker.v1.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]{0,31}[.]v[1-9][0-9]{0,2}$"
+    },
+    "MethodName": {
+      "description": "A method of a contract, such as describe or render.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+    "Tier": {
+      "description": "How a plugin arrived. The loader assigns it; a manifest cannot claim one.",
+      "type": "string",
+      "enum": ["internal", "private", "third-party"]
+    },
+    "Openness": {
+      "description": "Who may contribute to a slot. sealed: only the owner's tier. extend: others add contributions in configured order. replace: exactly one provider.",
+      "type": "string",
+      "enum": ["sealed", "extend", "replace"]
+    },
+    "Label": {
+      "description": "A data label a slot call carries. The broker delivers a label only to a contributor whose grants cover it.",
+      "type": "string",
+      "enum": ["prompt", "private", "workspace-path"]
+    },
+    "Labels": {
+      "description": "The labels a slot call carries.",
+      "type": "array",
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/Label" }
+    },
+    "Grant": {
+      "description": "A capability the user or the release key gives a plugin, such as prompt.read or prompt.private.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}[.][a-z][a-z0-9.-]{0,31}$"
+    },
+    "Locality": {
+      "description": "Where a plugin's code can send data. network: it may reach the network. local-verified: it runs in process or in a verified no-network sandbox. Only the loader can make a plugin local-verified.",
+      "type": "string",
+      "enum": ["network", "local-verified"]
+    },
+    "Manifest": {
+      "description": "What a plugin says about itself. It requests grants and claims a locality; the loader decides both and assigns the tier and contribution order.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/PluginID" },
+        "version": {
+          "description": "The plugin's own version, major.minor.patch.",
+          "type": "string",
+          "pattern": "^[0-9]{1,5}[.][0-9]{1,5}[.][0-9]{1,5}$"
+        },
+        "schema": { "$ref": "#/$defs/SchemaVersion" },
+        "description": {
+          "description": "One line for doctor and the plugin list.",
+          "type": "string",
+          "maxLength": 200
+        },
+        "requires": {
+          "description": "Plugin IDs whose slots this plugin contributes to.",
+          "type": "array",
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/PluginID" }
+        },
+        "grants": {
+          "description": "Grants the plugin asks for. The user or the release key decides which it gets.",
+          "type": "array",
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/Grant" }
+        },
+        "locality": { "$ref": "#/$defs/Locality" }
+      },
+      "required": ["id", "version", "schema"],
+      "additionalProperties": false
+    },
+    "SlotSpec": {
+      "description": "A slot a plugin declares. Its owner is the prefix of id.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/SlotID" },
+        "openness": { "$ref": "#/$defs/Openness" },
+        "min_tier": {
+          "$ref": "#/$defs/Tier",
+          "description": "The least trusted tier that may contribute. Sealed slots ignore it."
+        },
+        "labels": { "$ref": "#/$defs/Labels" },
+        "contract": { "$ref": "#/$defs/ContractID" }
+      },
+      "required": ["id", "openness"],
+      "additionalProperties": false
+    },
+    "Contribution": {
+      "description": "A slot a plugin fills, and the contract it implements there. The loader sets the order.",
+      "type": "object",
+      "properties": {
+        "slot": { "$ref": "#/$defs/SlotID" },
+        "contract": { "$ref": "#/$defs/ContractID" }
+      },
+      "required": ["slot", "contract"],
+      "additionalProperties": false
+    },
+    "Registration": {
+      "description": "The result of register: the slots a plugin declares and the slots it fills.",
+      "type": "object",
+      "properties": {
+        "slots": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/SlotSpec" }
+        },
+        "contributions": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/Contribution" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ErrorCode": {
+      "description": "Why a call failed. invalid_request and invalid_reply: a value failed its contract's Validate. label_denied: a label the contributor's grants do not cover. caller: the caller may not call this slot. depth: nesting deeper than 4. deadline: the deadline passed. unknown_slot and unknown_method: no such slot or method. unavailable: the plugin cannot serve now. internal: anything else.",
+      "type": "string",
+      "enum": ["invalid_request", "invalid_reply", "label_denied", "caller", "depth", "deadline", "unknown_slot", "unknown_method", "unavailable", "internal"]
+    },
+    "Error": {
+      "description": "A failed call. A contract may add its own codes in its reply; this type covers the protocol and the broker.",
+      "type": "object",
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": {
+          "description": "Text for logs. It must not repeat the prompt or other labelled data.",
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "required": ["code"],
+      "additionalProperties": false
+    },
+    "JSONValue": {
+      "description": "Any JSON value. Its contract's schema validates it."
+    },
+    "DeadlineMS": {
+      "description": "Milliseconds left before the call's deadline.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 600000
+    },
+    "SlotReply": {
+      "description": "One contributor's reply: a value, or an error.",
+      "type": "object",
+      "properties": {
+        "plugin": { "$ref": "#/$defs/PluginID" },
+        "value": { "$ref": "#/$defs/JSONValue" },
+        "error": { "$ref": "#/$defs/Error" }
+      },
+      "required": ["plugin"],
+      "additionalProperties": false
+    },
+    "SlotReplies": {
+      "description": "The result of slot.call. A host delivering to one contribution returns one reply.",
+      "type": "object",
+      "properties": {
+        "replies": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/SlotReply" }
+        }
+      },
+      "required": ["replies"],
+      "additionalProperties": false
+    },
+    "StateKey": {
+      "description": "A key in the plugin's own state store.",
+      "type": "string",
+      "pattern": "^[a-z0-9._-]{1,128}$"
+    },
+    "StateValue": {
+      "description": "A state value as standard base64: at most 1 MiB once decoded.",
+      "type": "string",
+      "maxLength": 1398104
+    },
+    "StateGetResult": {
+      "description": "The result of host.state.get. found is false when the key has no value.",
+      "type": "object",
+      "properties": {
+        "found": { "type": "boolean" },
+        "value": { "$ref": "#/$defs/StateValue" }
+      },
+      "required": ["found"],
+      "additionalProperties": false
+    },
+    "Empty": {
+      "description": "A result with no fields.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    }
+  }
+}
