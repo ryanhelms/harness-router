@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"sync"
 
 	"github.com/ryanhelms/harness-router/internal/kernel/broker"
 	"github.com/ryanhelms/harness-router/internal/kernel/loader"
@@ -90,6 +91,7 @@ func Entry(e loader.Entry, p sdk.Plugin, env Env) loader.Entry {
 			tier:   tier,
 			env:    env,
 			state:  newState(dir),
+			owned:  map[string]map[string]replyCheck{},
 		}
 		return p.Register(&registrar{r: r, h: h})
 	}
@@ -129,8 +131,12 @@ func (a *registrar) Declare(d sdk.Declaration) error {
 	if slots.Owner(id) != a.h.id {
 		return fmt.Errorf("host: %w: %s declares %s", slots.ErrSlotID, a.h.id, id)
 	}
-	if d.ValidateReply == nil {
-		return fmt.Errorf("host: slot %s has no reply check", id)
+	if d.ValidateReply == nil || d.Contract == nil {
+		return fmt.Errorf("host: slot %s has no contract or reply check", id)
+	}
+	checks, ok := replyChecks[string(*d.Contract)]
+	if !ok {
+		return fmt.Errorf("host: contract %s has no reply checks in this host", *d.Contract)
 	}
 	openness, err := openness(d.Openness)
 	if err != nil {
@@ -149,7 +155,13 @@ func (a *registrar) Declare(d sdk.Declaration) error {
 		Labels:    labels(d.Labels),
 		Validator: d.ValidateReply,
 	}
-	return loader.Declare[broker.Handler](a.r, spec)
+	if err := loader.Declare[broker.Handler](a.r, spec); err != nil {
+		return err
+	}
+	a.h.mu.Lock()
+	a.h.owned[id] = checks
+	a.h.mu.Unlock()
+	return nil
 }
 
 // Contribute records the adapted handler as a broker.Handler. A kernel
@@ -325,13 +337,25 @@ type host struct {
 	tier   slots.Tier
 	env    Env
 	state  *state
+
+	mu sync.RWMutex
+	// owned maps each slot the plugin declared to its contract's reply
+	// checks, which its broker applies to every reply.
+	owned map[string]map[string]replyCheck
 }
 
 var _ sdk.Host = (*host)(nil)
 
 func (h *host) Config() sdk.Config { return settings{raw: h.env.Settings} }
 
-func (h *host) Broker() sdk.Broker { return client{c: h.client} }
+func (h *host) Broker() sdk.Broker { return client{c: h.client, h: h} }
+
+// checksFor returns the reply checks of a slot the plugin declared.
+func (h *host) checksFor(slot string) map[string]replyCheck {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.owned[slot]
+}
 
 func (h *host) State() sdk.State { return h.state }
 
@@ -387,7 +411,10 @@ func (c settings) Decode(v any) error {
 }
 
 // client is the plugin's sdk.Broker over its own broker.Client.
-type client struct{ c *broker.Client }
+type client struct {
+	c *broker.Client
+	h *host
+}
 
 func (c client) Call(ctx context.Context, slot string, ls []sdk.Label, env sdk.Envelope) ([]sdk.Reply, error) {
 	rs, err := c.c.Call(ctx, slot, labels(ls), env)
@@ -396,7 +423,7 @@ func (c client) Call(ctx context.Context, slot string, ls []sdk.Label, env sdk.E
 	}
 	out := make([]sdk.Reply, len(rs))
 	for i, r := range rs {
-		out[i] = reply(r)
+		out[i] = c.reply(slot, env.Method, r)
 	}
 	return out, nil
 }
@@ -406,13 +433,30 @@ func (c client) CallPlugin(ctx context.Context, slot, plugin string, ls []sdk.La
 	if err != nil {
 		return sdk.Reply{}, err
 	}
-	return reply(r), nil
+	return c.reply(slot, env.Method, r), nil
 }
 
-// reply converts a broker reply. A reply the slot's validator refused also
-// matches sdk.ErrInvalidReply, the error SDK code knows.
-func reply(r broker.Reply) sdk.Reply {
+// reply converts a broker reply. On a slot the plugin declared, a reply
+// must be the called method's reply type: Contract.ValidateReply, the
+// slot's validator, accepts any of the contract's reply types, and a
+// contributor need not use the SDK adapter. A reply the slot's validator
+// or this check refused matches both broker.ErrReplyInvalid and
+// sdk.ErrInvalidReply, the error SDK code knows.
+func (c client) reply(slot, method string, r broker.Reply) sdk.Reply {
 	err := r.Err
+	if err == nil {
+		if checks := c.h.checksFor(slot); checks != nil {
+			check, ok := checks[method]
+			if !ok {
+				err = fmt.Errorf("%w: %w: %s in %s: unknown method %q", broker.ErrReplyInvalid, sdk.ErrInvalidReply, r.Plugin, slot, method)
+			} else if cerr := check(r.Value); cerr != nil {
+				err = fmt.Errorf("%w: %w: %s in %s: %s: %v", broker.ErrReplyInvalid, sdk.ErrInvalidReply, r.Plugin, slot, method, cerr)
+			}
+			if err != nil {
+				return sdk.Reply{Plugin: r.Plugin, Err: err}
+			}
+		}
+	}
 	if errors.Is(err, broker.ErrReplyInvalid) && !errors.Is(err, sdk.ErrInvalidReply) {
 		err = fmt.Errorf("%w: %w", sdk.ErrInvalidReply, err)
 	}

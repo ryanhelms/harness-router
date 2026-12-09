@@ -773,3 +773,73 @@ func TestRenderReplyExactlyOneThroughAdapter(t *testing.T) {
 		t.Fatalf("reply = %+v, want ErrReplyInvalid", r)
 	}
 }
+
+// A plain broker.Handler from a loader entry skips the host's handler
+// wrapper; the owner's broker still checks the reply's type per method.
+func TestRawHandlerReplyMatchesCalledMethod(t *testing.T) {
+	var hb sdk.Broker
+	owner := &plugin{id: "owner", register: func(r sdk.Registrar) error {
+		hb = r.Host().Broker()
+		_, err := sdk.DeclareSlot(r, sdk.SlotSpec[imageworkerv1.Worker]{ID: "owner.worker", Openness: sdk.Extend, MinTier: sdk.ThirdParty})
+		return err
+	}}
+	var ready any = imageworkerv1.ReadyReply{}
+	if err := imageworkerv1.Contract.ValidateReply(ready); err != nil {
+		t.Fatalf("ReadyReply fails ValidateReply: %v", err)
+	}
+	load(t,
+		host.Entry(loader.Entry{ID: "owner", Tier: slots.Internal}, owner, host.Env{Home: t.TempDir()}),
+		loader.Entry{ID: "raw", Tier: slots.Internal, Requires: []string{"owner"}, Register: func(r *loader.Registrar) error {
+			return r.Contribute("owner.worker", broker.Handler(func(context.Context, any) (any, error) { return ready, nil }))
+		}},
+	)
+	ctx := ctxTimeout(t)
+	describe := envelope("describe", imageworkerv1.DescribeRequest{})
+	rs, err := hb.Call(ctx, "owner.worker", nil, describe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 || !errors.Is(rs[0].Err, broker.ErrReplyInvalid) || !errors.Is(rs[0].Err, sdk.ErrInvalidReply) || rs[0].Value != nil {
+		t.Fatalf("Call replies = %+v, want ErrReplyInvalid", rs)
+	}
+	r, err := hb.CallPlugin(ctx, "owner.worker", "raw", nil, describe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(r.Err, broker.ErrReplyInvalid) || r.Value != nil {
+		t.Fatalf("CallPlugin reply = %+v, want ErrReplyInvalid", r)
+	}
+	r, err = hb.CallPlugin(ctx, "owner.worker", "raw", nil, envelope("ready", imageworkerv1.ReadyRequest{}))
+	if err != nil || r.Err != nil {
+		t.Fatalf("ready reply = %+v, %v; want accepted", r, err)
+	}
+}
+
+func TestConfigDecode(t *testing.T) {
+	type settings struct {
+		Size int `json:"size"`
+	}
+	decode := func(raw string, v *settings) error {
+		var h sdk.Host
+		p := &plugin{id: "cfg", register: func(r sdk.Registrar) error { h = r.Host(); return nil }}
+		env := host.Env{Home: t.TempDir()}
+		if raw != "" {
+			env.Settings = json.RawMessage(raw)
+		}
+		load(t, host.Entry(loader.Entry{ID: "cfg", Tier: slots.Private}, p, env))
+		return h.Config().Decode(v)
+	}
+	v := settings{Size: 7}
+	if err := decode("", &v); err != nil || v.Size != 7 {
+		t.Fatalf("no settings: %+v, %v; want unchanged", v, err)
+	}
+	if err := decode(`{"size":512}`, &v); err != nil || v.Size != 512 {
+		t.Fatalf("settings: %+v, %v", v, err)
+	}
+	if err := decode(`{"size":1,"other":2}`, &v); err == nil {
+		t.Fatal("unknown field accepted")
+	}
+	if err := decode(`{"size":1} {}`, &v); err == nil {
+		t.Fatal("trailing data accepted")
+	}
+}
