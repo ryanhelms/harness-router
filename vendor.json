@@ -33,7 +33,6 @@
     "vendor/release-url.txt",
     "package.json",
     "README.md",
-    "AGENTS.md",
-    "CLAUDE.md"
+    "AGENTS.md"
   ]
 }
