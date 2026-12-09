@@ -1,0 +1,77 @@
+{
+  "openrpc": "1.3.2",
+  "info": {
+    "title": "Harness Router plugin protocol",
+    "version": "0.1.0",
+    "description": "JSON-RPC 2.0 between the router (host) and a plugin process. The host calls initialize, register and slot.call on the plugin. The plugin calls slot.call (only for slots it owns), host.state.* and host.record on the host. A failed call returns a JSON-RPC error whose data is a common Error. Plan D implements the process host; in process, the same types pass as Go values."
+  },
+  "methods": [
+    {
+      "name": "initialize",
+      "summary": "Host to plugin: agree the schema version and read the plugin's manifest.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "schema", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/SchemaVersion" } }
+      ],
+      "result": { "name": "manifest", "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Manifest" } }
+    },
+    {
+      "name": "register",
+      "summary": "Host to plugin: list the slots the plugin declares and fills. The host assigns tier, grants, locality and order.",
+      "paramStructure": "by-name",
+      "params": [],
+      "result": { "name": "registration", "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Registration" } }
+    },
+    {
+      "name": "slot.call",
+      "summary": "Call a slot method. Host to plugin: deliver to the plugin's contribution. Plugin to host: call a slot the plugin owns, optionally only one named contributor.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "slot", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/SlotID" } },
+        { "name": "method", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/MethodName" } },
+        { "name": "labels", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Labels" } },
+        { "name": "deadline_ms", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/DeadlineMS" } },
+        { "name": "plugin", "required": false, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/PluginID" } },
+        { "name": "params", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/JSONValue" } }
+      ],
+      "result": { "name": "replies", "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/SlotReplies" } }
+    },
+    {
+      "name": "host.state.get",
+      "summary": "Plugin to host: read a value from the plugin's own state store.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "key", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/StateKey" } }
+      ],
+      "result": { "name": "state", "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/StateGetResult" } }
+    },
+    {
+      "name": "host.state.put",
+      "summary": "Plugin to host: write a value to the plugin's own state store.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "key", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/StateKey" } },
+        { "name": "value", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/StateValue" } }
+      ],
+      "result": { "name": "ok", "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Empty" } }
+    },
+    {
+      "name": "host.state.delete",
+      "summary": "Plugin to host: delete a key from the plugin's own state store. Deleting a missing key succeeds.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "key", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/StateKey" } }
+      ],
+      "result": { "name": "ok", "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Empty" } }
+    },
+    {
+      "name": "host.record",
+      "summary": "Plugin to host: record a telemetry event. The kernel sanitizes extensions and stamps the rest.",
+      "paramStructure": "by-name",
+      "params": [
+        { "name": "event", "required": true, "schema": { "$ref": "urn:harness-router:schema:0.1:data#/$defs/Event" } }
+      ],
+      "result": { "name": "ok", "schema": { "$ref": "urn:harness-router:schema:0.1:common#/$defs/Empty" } }
+    }
+  ]
+}

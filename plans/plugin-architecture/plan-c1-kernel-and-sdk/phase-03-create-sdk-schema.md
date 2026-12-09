@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "create-sdk-schema"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: []
