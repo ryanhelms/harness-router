@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -406,8 +407,8 @@ func TestSetupPublishPolicyFailureRestoresPriorReceipt(t *testing.T) {
 	}
 	readOnlyPolicyDir(t, home)
 	candidate := Model{URL: "https://new.invalid/v1", Model: "candidate", Protocol: "systemone"}
-	if err = CompleteSetup(home, "candidate", candidate, func(*Config) error { return nil }); err == nil {
-		t.Fatal("policy write into a read-only directory succeeded")
+	if err = CompleteSetup(home, "candidate", candidate, func(*Config) error { return nil }); !errors.Is(err, fs.ErrPermission) {
+		t.Fatal("policy write into a read-only directory:", err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(home, "config.yaml"))
 	if string(raw) != systemOneSetupFixture() {
@@ -430,8 +431,9 @@ func TestSetupPublishPolicyFailureRemovesNewReceipt(t *testing.T) {
 	_, home, _ := routingFixture(t, systemOneSetupFixture())
 	readOnlyPolicyDir(t, home)
 	candidate := Model{URL: "https://new.invalid/v1", Model: "candidate", Protocol: "systemone"}
-	if err := CompleteSetup(home, "candidate", candidate, func(*Config) error { return nil }); err == nil {
-		t.Fatal("policy write into a read-only directory succeeded")
+	// Only the policy write, after the bridge receipt, can be refused this way.
+	if err := CompleteSetup(home, "candidate", candidate, func(*Config) error { return nil }); !errors.Is(err, fs.ErrPermission) {
+		t.Fatal("policy write into a read-only directory:", err)
 	}
 	raw, _ := os.ReadFile(filepath.Join(home, "config.yaml"))
 	if string(raw) != systemOneSetupFixture() {
