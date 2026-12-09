@@ -386,7 +386,8 @@ func (s *Server) dispatchNative(w http.ResponseWriter, r *http.Request, turn Nat
 		return
 	}
 	labels := []broker.Label{broker.Prompt}
-	if d.Private || d.Tier == "private" {
+	private := d.Private || d.Tier == "private"
+	if private {
 		labels = append(labels, broker.Private)
 	}
 	// The deadline lets the broker stop waiting for a generator that
@@ -403,7 +404,7 @@ func (s *Server) dispatchNative(w http.ResponseWriter, r *http.Request, turn Nat
 	case errors.Is(err, broker.ErrLabelDenied) || errors.Is(err, broker.ErrNoContributor):
 		// The generator never saw the turn, so the kernel records it.
 		event := decisionEvent(req, d, started)
-		event.Status, event.PrivacyBlocked = http.StatusForbidden, true
+		event.Status, event.PrivacyBlocked = http.StatusForbidden, private
 		s.Log.Record(event)
 		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: generatorRefused})
 	case err != nil || !ok:

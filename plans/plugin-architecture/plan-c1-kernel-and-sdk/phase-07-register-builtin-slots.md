@@ -38,7 +38,7 @@ Declare every kernel slot from the design table with its openness and minimum ti
 3. Changing `plugins:` while the daemon runs reloads nothing.
 
 ## Success Criteria
-- [x] Kernel, ingress and CLI tests pass; the daemon starts on a fresh home and on an existing `config.yaml`.
+- [x] Kernel, ingress and CLI tests pass; the daemon starts on a fresh home and on an existing `config.yaml`. (Covered by `TestComposeStartupOrder` and the characterization tests, which serve through `compose`; no live daemon was started, because `serve` binds the fixed rendezvous port. A home without `config.yaml` fails `serve` as before.)
 
 ## Verify
 `cd ~/GitHub/ryanhelms/harness-router && out=$(GOWORK=off go test -mod=readonly -race -count=1 -v ./internal/kernel/kernelslots ./internal/ingress ./cmd/harness-router) && grep -q -- '--- PASS: TestGenerateDeliversOnlyToSelected' <<<"$out" && grep -q -- '--- PASS: TestGenerateCarriesPrivateLabel' <<<"$out" && grep -q -- '--- PASS: TestBackendFailsClosed' <<<"$out" && make test`

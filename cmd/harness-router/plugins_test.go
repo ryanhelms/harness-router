@@ -89,6 +89,25 @@ func TestBackendLockedBySetup(t *testing.T) {
 	}
 }
 
+// The same, with the real lock: setup's transaction stays open while the
+// daemon starts.
+func TestBackendLockHeldBySetup(t *testing.T) {
+	home := writeHome(t, config.Unconfigured(), "plugins:\n  disabled: [images]\n")
+	tx, err := config.FileBackend(home).Begin(context.Background(), config.PolicyKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Close()
+	c, err := compose(context.Background(), home, linkedPlugins(home))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if len(c.plugins.Disabled) != 1 || c.plugins.Disabled[0] != "images" {
+		t.Fatalf("plugins read under the setup lock = %+v", c.plugins)
+	}
+}
+
 func TestComposeStartupOrder(t *testing.T) {
 	ctx := context.Background()
 	t.Run("missing config.yaml fails as before", func(t *testing.T) {

@@ -216,7 +216,7 @@ func TestGenerateCarriesPrivateLabel(t *testing.T) {
 			}
 			select {
 			case e := <-events:
-				if e.Status != http.StatusForbidden || !e.PrivacyBlocked {
+				if e.Status != http.StatusForbidden || e.PrivacyBlocked != tc.private {
 					t.Fatalf("refused generator event = status %d, privacy blocked %v", e.Status, e.PrivacyBlocked)
 				}
 			case <-time.After(10 * time.Second):
