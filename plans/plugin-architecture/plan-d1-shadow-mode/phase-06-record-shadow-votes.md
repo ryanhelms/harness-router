@@ -7,32 +7,38 @@ effort: "4h"
 depends_on: [5]
 ---
 
-# Phase 6: Record shadow votes and report agreement
+# Phase 6: Store shadow votes
 
 ## Overview
-Store each shadow result in a new `shadow_votes` table in the telemetry store: request ID, time, plugin ID and identity, question kind, live verdict, shadow verdict, agreement, latency and error code. No prompt text, rule text or work-type metadata. Add `stats shadow`: per plugin, the agreement rate, error rate, p95 latency, call count and queue drops, over a time window.
+Store each shadow result in a new `shadow_votes` table in the telemetry store. A row holds:
+- the request ID and time;
+- `cwd_key`, the same workspace key the `events` table uses, so the stats can be scoped per workspace;
+- the plugin ID and identity, and the question kind;
+- the live verdict, the shadow verdict and whether they agree;
+- the latency and the error code.
+
+No prompt text, rule text or work-type metadata is stored. `cmd` connects Phase 5's sink to `telemetry.RecordShadow`. Queue drops stay as a counter in router memory, not in the table.
 
 ## Tests (write first)
-- [ ] `TestShadowVoteStored`: a stored row has every field and no column holds the prompt (the test prompt is a unique marker string searched for in the whole database file).
-- [ ] `TestStatsShadowSummary`: agreement, error rate and p95 over fixed rows.
-- [ ] `stats shadow` is a known operation; an unknown plugin gives an empty summary, not an error.
+- [ ] `TestShadowVoteStored`: a stored row has every field, including `cwd_key`. No column holds the prompt: the test prompt is a unique marker string, searched for in the whole database file.
+- [ ] `TestShadowVoteCap`: the table holds at most 100 000 rows; inserting past the cap deletes the oldest first.
+- [ ] `TestShadowSinkWired`: a daemon built by `cmd` with a fake shadow voter records one row per shadow call.
 
 ## Files
 - **Create:** `internal/telemetry/shadow.go` (`RecordShadow`, `ShadowSummary`)
 - **Create:** `internal/telemetry/shadow_test.go`
-- **Modify:** `internal/telemetry/store.go` (create the table with the others)
-- **Modify:** `internal/operation/operation.go` (`stats` gains `shadow`)
-- **Modify:** `internal/ingress/observation.go` (answer `stats shadow`)
+- **Modify:** `internal/telemetry/store.go` (create the table beside the others)
+- **Modify:** `cmd/harness-router/plugins.go` (the sink writes to the store)
 
 ## Steps
 1. Write the failing tests.
-2. Use the store's existing `CREATE TABLE IF NOT EXISTS` path; old databases gain the table on open.
+2. Use the store's existing `CREATE TABLE IF NOT EXISTS` path, so old databases gain the table when they open.
 
 ## Success Criteria
-- [ ] Telemetry and ingress tests pass.
+- [ ] Telemetry and `cmd` tests pass with `-race`.
 
 ## Verify
-`cd ~/GitHub/ryanhelms/harness-router && out=$(GOWORK=off go test -mod=readonly -race -count=1 -v -run '^(TestShadowVoteStored|TestStatsShadowSummary)$' ./internal/telemetry) && grep -q -- '--- PASS: TestShadowVoteStored' <<<"$out" && grep -q -- '--- PASS: TestStatsShadowSummary' <<<"$out" && make test`
+`cd ~/GitHub/ryanhelms/harness-router && out=$(GOWORK=off go test -mod=readonly -race -count=1 -v -run '^(TestShadowVoteStored|TestShadowVoteCap|TestShadowSinkWired)$' ./internal/telemetry ./cmd/harness-router) && grep -q -- '--- PASS: TestShadowVoteStored' <<<"$out" && grep -q -- '--- PASS: TestShadowVoteCap' <<<"$out" && grep -q -- '--- PASS: TestShadowSinkWired' <<<"$out" && make test`
 
 ## Risks
-- The table grows without bound → cap it at 100 000 rows, deleting the oldest first; a test inserts past the cap.
+- A write on every shadow call adds disk work → it happens on the shadow worker, never on the turn.

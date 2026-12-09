@@ -15,7 +15,9 @@ Each router release embeds `internal/kernel/revocation/revoked.json` with `go:em
 - `pins`: SHA-256 pins with a reason and a date.
 - `keys`: empty, reserved for the release key once it exists.
 
-`revocation.Check(pin)` returns `ErrRevoked` with the reason. Install (Phase 9) and load (Phase 10) both call it. A new revocation needs a router release; there is no network fetch.
+`revocation.Check(pin)` returns `ErrRevoked` with the reason. Install (Phase 7) and load (Phase 8) both call it. A new revocation needs a router release; there is no network fetch.
+
+Tests in other packages replace the list through `revocation.SetForTest(list)`, which returns an error unless `testing.Testing()` is true. `TestRevocationListValid` runs in `make test` (CI) and, through `make check-release`, in the release workflow, so a bad list blocks a release. No separate release checklist is needed.
 
 ## Tests (write first)
 - [ ] `TestRevokedPinRefused`: a listed pin returns `ErrRevoked` and its reason.
@@ -26,10 +28,11 @@ Each router release embeds `internal/kernel/revocation/revoked.json` with `go:em
 - **Create:** `internal/kernel/revocation/revocation.go`
 - **Create:** `internal/kernel/revocation/revoked.json` (`{"schema":1,"pins":[],"keys":[]}`)
 - **Create:** `internal/kernel/revocation/revocation_test.go`
+- **Modify:** `Makefile` (`check-release` also runs `TestRevocationListValid`)
 
 ## Steps
-1. Write the failing tests; test with a list injected through an unexported variable.
-2. Add a line to the release checklist in `references/`: review `revoked.json` before each release.
+1. Write the failing tests.
+2. `TestSetForTestOnlyInTests`: a source test checks that only `_test.go` files call `SetForTest`.
 
 ## Success Criteria
 - [ ] Revocation tests pass.

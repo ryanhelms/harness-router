@@ -4,7 +4,7 @@ title: "add-process-conformance-runner"
 status: pending
 priority: P1
 effort: "1d"
-depends_on: [1]  # also D2 Phase 3
+depends_on: [1]  # also D2 Phase 3 and D3 Phase 4
 ---
 
 # Phase 2: Add `plugin conformance -- <cmd>`
@@ -15,15 +15,18 @@ depends_on: [1]  # also D2 Phase 3
 2. **Requests:** each valid request vector gets a reply that validates. Each invalid request vector is sent raw, bypassing host validation, and must come back as `invalid_request`.
 3. **Replies:** every reply is validated against the contract.
 
+The runner resolves `<cmd>` and every argument that names an existing file to an absolute path **before** the host changes into the package directory. The command runs through the process host, so it is confined (D3 Phase 4) exactly as an installed plugin is.
+
 Output: one `ok` or `not ok` line per case, then `PASS <c>` or `FAIL <c>`, with exit code 0 or 1. Cases marked `host_checked` are skipped with their reason.
 
 ## Tests (write first)
 - [ ] `TestConformanceRunnerGoExample`: the Go keyword voter passes `voter.v1`.
+- [ ] `TestConformanceRunnerRelativeArgs`: `-- ./main` given from the repository root works.
 - [ ] `TestConformanceRunnerCatchesBadPlugin`: test plugins that accept an invalid request, return an invalid reply, or ignore the schema version each fail with a named case.
 
 ## Files
 - **Create:** `internal/kernel/conformance/runner.go`
-- **Create:** `internal/kernel/conformance/runner_test.go`
+- **Create:** `internal/kernel/conformance/runner_test.go` (`TestMain` calls `sandbox.MaybeRunShim()` first, then builds the Go example with `GOWORK=off CGO_ENABLED=0 go build -mod=readonly`)
 - **Modify:** `internal/kernel/process/host.go` (conformance mode)
 - **Modify:** `cmd/harness-router/plugin_command.go` (`conformance`)
 

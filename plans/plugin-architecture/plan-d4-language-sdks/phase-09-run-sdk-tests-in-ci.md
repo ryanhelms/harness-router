@@ -11,11 +11,11 @@ depends_on: [5, 8]
 
 ## Overview
 Add `make test-sdks`:
-1. `node --test --test-reporter=tap sdk/typescript/test/`;
+1. `node --test --test-reporter=tap sdk/typescript/test/*.test.js`;
 2. `cd sdk/python && PYTHONPATH=src python3 -m unittest discover -v -s tests -t .`;
-3. `plugin conformance --contract voter.v1` against the Go, TypeScript and Python example voters.
+3. `plugin conformance --contract voter.v1` against the Go, TypeScript and Python example voters. Each example is first staged into a temp package with its SDK copied in, as Phases 5 and 8 do. Every `go` command in the target uses `GOWORK=off` and `-mod=readonly`.
 
-It fails if `node` or `python3` is missing, with a message naming the tool. `make test` stays Go-only, so a Go change never needs Node locally. CI runs `make test-sdks` after `make test` on `ubuntu-latest` (Node is preinstalled; Python comes from the existing `setup-python` step).
+CI runs this on `ubuntu-latest` only; the sandbox-facing Go tests already run on `macos-latest` through `make test-sandbox` (D3 Phase 3). It fails if `node` or `python3` is missing, with a message naming the tool. `make test` stays Go-only, so a Go change never needs Node locally. CI runs `make test-sdks` after `make test` on `ubuntu-latest` (Node is preinstalled; Python comes from the existing `setup-python` step).
 
 ## Tests (write first)
 - [ ] `make test-sdks` exits 0 locally.

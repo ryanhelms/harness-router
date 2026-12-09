@@ -10,8 +10,8 @@ depends_on: [5, 10]
 # Phase 11: Publish `@ryanhelms/harness-router-sdk` to npm (ask first)
 
 ## Overview
-**Blocked until approved:** publishing, the tag `sdk/typescript/v0.1.0`, and `actions/setup-node` (or the alternative below). Add a release workflow that runs on that tag:
-1. Run `node --test` and the conformance runner.
+**Blocked until approved:** publishing, the tag `sdk/typescript/v0.1.0`, `actions/setup-node` (or the alternative below), and, for trusted publishing, an npm upgrade in the workflow (`npm install -g npm@^11.5`). Node 20 and 22 ship npm 10, and trusted publishing needs npm 11.5 or later. Add a release workflow that runs on that tag:
+1. Run `node --test --test-reporter=tap sdk/typescript/test/*.test.js` and the conformance runner.
 2. Run `npm publish --provenance --access public` from `sdk/typescript`, with `id-token: write` for provenance.
 
 The user first creates the `@ryanhelms` npm scope and either an automation token stored as a repository secret or npm trusted publishing for this workflow. Without `actions/setup-node`, the workflow uses the runner's preinstalled Node and writes `.npmrc` itself.
@@ -27,7 +27,7 @@ The user first creates the `@ryanhelms` npm scope and either an automation token
 
 ## Steps
 1. Run the pre-publish checks.
-2. **Ask first:** approve `actions/setup-node` or the alternative; push the tag `sdk/typescript/v0.1.0`; the workflow publishes. State that an npm version cannot be republished.
+2. **Ask first:** approve `actions/setup-node` or the alternative, and the npm upgrade or a stored automation token instead; push the tag `sdk/typescript/v0.1.0`; the workflow publishes. State that an npm version cannot be republished.
 3. After publishing, install `@ryanhelms/harness-router-sdk@0.1.0` in an empty directory and run the example.
 
 ## Success Criteria

@@ -39,7 +39,7 @@ One codec for both ends of the process protocol in `sdk/schema/v0.1/openrpc.json
 - [ ] `sdk/go` tests pass with `-race`.
 
 ## Verify
-`cd ~/GitHub/ryanhelms/harness-router/sdk/go && out=$(GOWORK=off go test -mod=readonly -race -count=1 -v ./rpc) && grep -q -- '--- PASS: TestFrameLimit' <<<"$out" && grep -q -- '--- PASS: TestPeerBidirectional' <<<"$out" && cd .. && make test`
+`cd ~/GitHub/ryanhelms/harness-router && out=$(cd sdk/go && GOWORK=off go test -mod=readonly -race -count=1 -v ./rpc) && grep -q -- '--- PASS: TestFrameLimit' <<<"$out" && grep -q -- '--- PASS: TestPeerBidirectional' <<<"$out" && make test`
 
 ## Risks
 - The package becomes permanent public API at the next tag → keep the exported surface to `Peer`, `NewPeer`, `Call`, `Handle`, `Error` and `Close`; review it in D4 Phase 10.

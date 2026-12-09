@@ -33,10 +33,10 @@ depends_on: [3]
 2. Never write a frame body to stderr.
 
 ## Success Criteria
-- [ ] `node --test` passes on Node 20 and 22.
+- [ ] `node --test` passes on the Node that `ubuntu-latest` ships (22 or later) and on the developer's Node. Node 21 and later read a bare directory as a module, so every run names the `test/*.test.js` glob.
 
 ## Verify
-`cd ~/GitHub/ryanhelms/harness-router && out=$(node --test --test-reporter=tap sdk/typescript/test/) && grep -q '^ok .* - testServeInitialize' <<<"$out" && grep -q '^ok .* - testServeRefusesInvalidRequest' <<<"$out" && ! grep -q '^not ok' <<<"$out" && make test`
+`cd ~/GitHub/ryanhelms/harness-router && out=$(node --test --test-reporter=tap sdk/typescript/test/*.test.js) && grep -q '^ok .* - testServeInitialize' <<<"$out" && grep -q '^ok .* - testServeRefusesInvalidRequest' <<<"$out" && ! grep -q '^not ok' <<<"$out" && make test`
 
 ## Risks
 - Node's stdout is asynchronous when piped → `serve` writes through one queue and flushes before exit; a test pipes 1 000 replies and counts them.

@@ -4,14 +4,14 @@ title: "add-python-testkit-and-example"
 status: pending
 priority: P1
 effort: "1d"
-depends_on: [2, 7]  # also D1 Phase 9 (labels.json)
+depends_on: [2, 7]  # also D1 Phase 12 (labels.json)
 ---
 
 # Phase 8: Add the Python testkit and an example voter
 
 ## Overview
 - `testkit.py`: a fake host and broker that apply `labels.json` and run `vectors.json`.
-- `sdk/examples/python/keyword-voter`: the keyword voter, with a `plugin.json` whose command is `python3 -I main.py`.
+- `sdk/examples/python/keyword-voter`: the keyword voter, with a `plugin.json` whose command is `python3 -I main.py`. It imports `harness_router_sdk` from its own directory, never from a path outside it. A confined plugin may read only its own package, so every run first stages a temp package: the example plus a copy of `sdk/python/src/harness_router_sdk`, as an installed plugin would ship it. `python3 -I` still puts the script's own directory on `sys.path`.
 Phase 9 adds both to `make test-sdks` and CI.
 
 ## Tests (write first)
@@ -28,13 +28,13 @@ Phase 9 adds both to `make test-sdks` and CI.
 
 ## Steps
 1. Write the failing tests.
-2. Run the example once through `sandbox.Command`, as Phase 5 does for Node.
+2. The conformance run goes through the confined process host (D3 Phase 4), as in Phase 5. Never widen confinement for conformance.
 
 ## Success Criteria
 - [ ] `unittest` and the conformance runner pass.
 
 ## Verify
-`cd ~/GitHub/ryanhelms/harness-router && out=$(cd sdk/python && PYTHONPATH=src python3 -m unittest discover -v -s tests -t . 2>&1) && grep -Eq '^test_labels_truth_table .* ok$' <<<"$out" && grep -Eq '^test_keyword_voter_conformance .* ok$' <<<"$out" && out=$(GOWORK=off go run -mod=readonly ./cmd/harness-router plugin conformance --contract voter.v1 -- python3 -I sdk/examples/python/keyword-voter/main.py) && grep -q '^PASS voter.v1' <<<"$out" && make test`
+`cd ~/GitHub/ryanhelms/harness-router && out=$(cd sdk/python && PYTHONPATH=src python3 -m unittest discover -v -s tests -t . 2>&1) && grep -Eq '^test_labels_truth_table .* ok$' <<<"$out" && grep -Eq '^test_keyword_voter_conformance .* ok$' <<<"$out" && d=$(mktemp -d) && cp -R sdk/examples/python/keyword-voter/. "$d" && cp -R sdk/python/src/harness_router_sdk "$d/" && out=$(GOWORK=off go run -mod=readonly ./cmd/harness-router plugin conformance --contract voter.v1 -- python3 -I "$d/main.py") && grep -q '^PASS voter.v1' <<<"$out" && make test`
 
 ## Risks
-- `python3 -I` ignores `PYTHONPATH`, so the example cannot import the SDK from the tree → the example's `main.py` adds the SDK `src/` path relative to itself; installed plugins vendor the SDK into their package.
+- A developer runs the example straight from the tree and the import fails → the README says to stage it first, and `make test-sdks` (Phase 9) shows how.

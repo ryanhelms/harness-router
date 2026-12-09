@@ -13,13 +13,13 @@ tdd: true
 A non-internal voter runs beside the live decision models in shadow mode, is scored by evaluation sets, and goes live for one workspace only after a passing `plugin verify`. Private and local-only turns never reach a third-party plugin.
 
 ## Approach
-Entry: Plan C1 shipped (done); C2 may still be in progress, because D1 touches no image code. Design phase 6. First close the broker and loader to third-party private data, so no later phase can open it. Add the `voter.v1` contract for the two questions voters answer today: rule confirmation and work-type scores. The kernel calls plugin voters through `kernel.decision.voter`. Shadow calls run after the live decision, off the hot path, and record both verdicts. Tests use in-process plugins at the third-party tier; Plan D2 swaps in real processes. Plans: D2 `../plan-d2-process-host/plan.md`, D3 `../plan-d3-sandbox-locality/plan.md`, D4 `../plan-d4-language-sdks/plan.md`.
+Entry: Plan C1 shipped (done); C2 may still be in progress, because D1 touches no image code. Design phase 6. First close the broker and loader to third-party private data, so no later phase can open it. Add the `voter.v1` contract for the two questions voters answer today: rule confirmation and work-type scores. The kernel calls plugin voters through `kernel.decision.voter`. Shadow calls run after the live decision, off the hot path, and record both verdicts. Trust records (`rollout.json`, receipts) live under `<home>/plugins/`, outside every plugin directory. Tests use in-process plugins at the third-party tier; Plan D2 swaps in real processes. Plans: D2 `../plan-d2-process-host/plan.md`, D3 `../plan-d3-sandbox-locality/plan.md`, D4 `../plan-d4-language-sdks/plan.md`.
 
 ## Success Criteria
 - [ ] All existing race and acceptance tests pass unchanged.
 - [ ] A third-party plugin never receives the `private` label, whatever its grants or locality (two independent gates).
 - [ ] A shadow voter never sees a private turn or a local-only turn, and never changes a decision or its latency budget.
-- [ ] `plugin promote` refuses without a passing verify for the same plugin identity; a live voter acts in its listed workspace only.
+- [ ] `plugin promote` refuses without a passing verify that includes cases the plugin did not write; a live voter acts in its listed workspace only, and only while its identity matches the verified one.
 - [ ] One language-neutral label table (`sdk/conformance/v0.1/labels.json`) drives the kernel broker and every testkit.
 
 ## Definition of Done
@@ -52,11 +52,14 @@ None. D1 uses the standard library and modules already in `go.mod`.
 | 4 | [add-plugin-voter-seam](phase-04-add-plugin-voter-seam.md) | pending | - | 1d |
 | 5 | [add-shadow-runner](phase-05-add-shadow-runner.md) | pending | 3, 4 | 1d |
 | 6 | [record-shadow-votes](phase-06-record-shadow-votes.md) | pending | 5 | 4h |
-| 7 | [add-evaluation-sets](phase-07-add-evaluation-sets.md) | pending | 3, 4 | 1d |
-| 8 | [add-staged-rollout](phase-08-add-staged-rollout.md) | pending | 5, 7 | 1d |
-| 9 | [consolidate-label-table](phase-09-consolidate-label-table.md) | pending | 1 | 4h |
+| 7 | [add-stats-shadow](phase-07-add-stats-shadow.md) | pending | 6 | 4h |
+| 8 | [add-evaluation-sets](phase-08-add-evaluation-sets.md) | pending | 3, 4 | 1d |
+| 9 | [add-plugin-verify](phase-09-add-plugin-verify.md) | pending | 7, 8 | 1d |
+| 10 | [add-staged-rollout](phase-10-add-staged-rollout.md) | pending | 5, 9 | 1d |
+| 11 | [reload-rollout-and-doctor](phase-11-reload-rollout-and-doctor.md) | pending | 10 | 4h |
+| 12 | [consolidate-label-table](phase-12-consolidate-label-table.md) | pending | 1 | 4h |
 
-Parallel waves (no shared files within a wave): {1, 2, 4} → {3, 9} → {5, 7} → {6, 8}. Phase 9 feeds D4's testkits.
+Parallel waves (no shared files within a wave): {1, 2, 4} → {3, 12} → {5, 8} → {6} → {7} → {9} → {10} → {11}. Phase 12 feeds D4's testkits.
 
 ## Constraints
 - No routing change unless a plugin voter is installed and promoted. `GOWORK=off`, `-mod=readonly`, `CGO_ENABLED=0`, Go 1.27.3; no new dependencies.

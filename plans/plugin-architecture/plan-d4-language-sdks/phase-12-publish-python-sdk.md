@@ -24,7 +24,7 @@ The user first adds a PyPI trusted publisher for this repository, workflow and e
 ## Files
 - **Create:** `.github/workflows/release-sdk-python.yml`
 - **Create:** `sdk/python/README.md`
-- **Modify:** `sdk/python/pyproject.toml` (`[build-system]`, after approval)
+- **Create:** `sdk/python/pyproject.toml` (`dependencies = []`; `[build-system]` after approval)
 
 ## Steps
 1. Run the pre-publish checks.

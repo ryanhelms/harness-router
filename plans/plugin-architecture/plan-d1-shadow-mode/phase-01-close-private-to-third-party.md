@@ -20,7 +20,7 @@ After this phase, `LocalVerified` matters for private-tier plugins (images' work
 - [ ] `TestThirdPartyNeverPrivateBroker`: a third-party plugin added straight to the registry with every grant and `LocalVerified` gets `ErrLabelDenied` for a call that carries `private`, as contributor and as caller. Nothing reaches its handler.
 - [ ] `TestThirdPartyNeverPrivateLoader`: `Load` refuses a third-party entry that lists `prompt.private`, with an error naming the plugin.
 - [ ] A private-tier plugin with `prompt.private` and `LocalVerified` still receives `private` (no change for images).
-- [ ] `TestLabelTableParity` still passes. If it uses a third-party plugin, it moves to the private tier; Phase 9 adds the tier to the shared table.
+- [ ] `TestLabelTableParity` still passes. If it uses a third-party plugin, it moves to the private tier; Phase 12 adds the tier to the shared table.
 
 ## Files
 - **Modify:** `internal/kernel/broker/labels.go` (`holds` takes the tier)
