@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "register-builtin-slots"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [4]  # also Plan B Phase 6 (watch through the backend)
@@ -17,12 +17,12 @@ Declare every kernel slot from the design table with its openness and minimum ti
 `kernel.operation` and `kernel.ui.panel` are declared here and wired in Plan C2. The other slots are declared only.
 
 ## Tests (write first)
-- [ ] `TestKernelSlotTable`: the table matches the design; sealed slots refuse a private contribution; `kernel.config.backend` refuses a second provider.
-- [ ] `TestGenerateDeliversOnlyToSelected` (ingress): with text, image and a fake third generator registered, a text turn reaches only the text handler, and an image turn only the image handler. The fake never receives a request.
-- [ ] `TestGenerateCarriesPrivateLabel`: a private decision's call carries `prompt` and `private`. A generator without `prompt.private` or `LocalVerified` gets `ErrLabelDenied` and never sees the request.
-- [ ] Executors return a `NativeResult` value; the kernel writes the reply. The gateway still answers 409 with the generator's `gateway_refusal` text for a local image decision.
-- [ ] `TestBackendFailsClosed`: startup with no backend provider, or with a backend whose `Begin` fails, does not route.
-- [ ] Two generators for one capability fail at load.
+- [x] `TestKernelSlotTable`: the table matches the design; sealed slots refuse a private contribution; `kernel.config.backend` refuses a second provider.
+- [x] `TestGenerateDeliversOnlyToSelected` (ingress): with text, image and a fake third generator registered, a text turn reaches only the text handler, and an image turn only the image handler. The fake never receives a request.
+- [x] `TestGenerateCarriesPrivateLabel`: a private decision's call carries `prompt` and `private`. A generator without `prompt.private` or `LocalVerified` gets `ErrLabelDenied` and never sees the request.
+- [x] Executors return a `NativeResult` value; the kernel writes the reply. The gateway still answers 409 with the generator's `gateway_refusal` text for a local image decision.
+- [x] `TestBackendFailsClosed`: startup with no backend provider, or with a backend whose `Read` fails, does not route. (Lead review: startup reads `plugins:` with `Read`, never `Begin`, so it takes no lock and creates no files.)
+- [x] Two generators for one capability fail at load.
 
 ## Files
 - **Create:** `internal/kernel/kernelslots/table.go` (IDs, `SlotSpec`s, `Declare` for all)
@@ -38,7 +38,7 @@ Declare every kernel slot from the design table with its openness and minimum ti
 3. Changing `plugins:` while the daemon runs reloads nothing.
 
 ## Success Criteria
-- [ ] Kernel, ingress and CLI tests pass; the daemon starts on a fresh home and on an existing `config.yaml`.
+- [x] Kernel, ingress and CLI tests pass; the daemon starts on a fresh home and on an existing `config.yaml`. (Covered by `TestComposeStartupOrder` and the characterization tests, which serve through `compose`; no live daemon was started, because `serve` binds the fixed rendezvous port. A home without `config.yaml` fails `serve` as before.)
 
 ## Verify
 `cd ~/GitHub/ryanhelms/harness-router && out=$(GOWORK=off go test -mod=readonly -race -count=1 -v ./internal/kernel/kernelslots ./internal/ingress ./cmd/harness-router) && grep -q -- '--- PASS: TestGenerateDeliversOnlyToSelected' <<<"$out" && grep -q -- '--- PASS: TestGenerateCarriesPrivateLabel' <<<"$out" && grep -q -- '--- PASS: TestBackendFailsClosed' <<<"$out" && make test`

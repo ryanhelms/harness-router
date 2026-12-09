@@ -28,7 +28,6 @@ import (
 	"time"
 
 	"github.com/ryanhelms/harness-router/internal/config"
-	"github.com/ryanhelms/harness-router/internal/ingress"
 	"github.com/ryanhelms/harness-router/internal/media"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"gopkg.in/yaml.v3"
@@ -231,16 +230,18 @@ func serveImageHome(t *testing.T, home, workspace string, voter *fakeVoter) *ima
 	if err := config.CompleteSetup(home, "", config.Model{}, func(c *config.Config) error { return c.Validate() }); err != nil {
 		t.Fatal(err)
 	}
-	store := new(config.Store)
-	if err := store.Reload(home); err != nil {
+	// Build the server the way serve does: plugins first, then the store.
+	plugins, err := compose(context.Background(), home, linkedPlugins(home))
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(plugins.Close)
 	log, err := telemetry.Open(home, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { log.Close() })
-	api := ingress.New(store, home, "characterization-token", log)
+	api := plugins.server(home, "characterization-token", log)
 	t.Cleanup(api.Close)
 	host := httptest.NewServer(api)
 	t.Cleanup(host.Close)

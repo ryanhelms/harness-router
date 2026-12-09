@@ -353,10 +353,14 @@ func openBrowser(url string) error {
 	return cmd.Run()
 }
 func serve(ctx context.Context, home string, args []string) error {
-	s, e := load(home)
+	// Plugins load before the daemon takes its lease: no backend, or one
+	// that fails, stops startup before anything can route.
+	plugins, e := compose(ctx, home, linkedPlugins(home))
 	if e != nil {
 		return e
 	}
+	defer plugins.Close()
+	s := plugins.store
 	c := s.Load()
 	// The service can show setup status while locked. Inference and native
 	// submissions check the verified configuration before making a decision.
@@ -373,7 +377,7 @@ func serve(ctx context.Context, home string, args []string) error {
 		return e
 	}
 	defer store.Close()
-	server := ingress.New(s, home, config.Token(), store)
+	server := plugins.server(home, config.Token(), store)
 	server.DashboardURL = rt.URL
 	defer server.Close()
 	root, err := devUIOption(args)
@@ -404,7 +408,7 @@ func serve(ctx context.Context, home string, args []string) error {
 		defer cancel()
 		_ = httpd.Shutdown(timeout)
 	}()
-	go watch(alive, s, home)
+	go watch(alive, s, home, plugins.plugins)
 	e = httpd.Serve(lease.Listener)
 	stop()
 	<-done
@@ -415,13 +419,19 @@ func serve(ctx context.Context, home string, args []string) error {
 }
 
 // watch reloads the store when its policy backend reports a change or the
-// setup receipt changes on disk.
-func watch(ctx context.Context, s *config.Store, home string) {
+// setup receipt changes on disk. plugins: is read only at startup: when a
+// reload finds it changed, watch logs that a restart is required and
+// reloads nothing else for it.
+func watch(ctx context.Context, s *config.Store, home string, loaded config.Plugins) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	watchChanges(ctx, s.Backend(home), filepath.Join(home, config.SetupFile), ticker.C, func() {
 		if err := s.Reload(home); err != nil {
 			fmt.Fprintln(os.Stderr, "config reload:", err)
+			return
+		}
+		if c := s.Load(); c != nil && !samePlugins(loaded, c.Plugins) {
+			fmt.Fprintln(os.Stderr, "config reload: plugins: changed; restart required to apply it")
 		}
 	})
 }
