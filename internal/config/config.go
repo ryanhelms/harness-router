@@ -52,6 +52,7 @@ type Config struct {
 	PrivatePaths            []string                     `yaml:"private_paths"`
 	Rules                   []Rule                       `yaml:"rules,omitempty" json:"rules,omitempty"`
 	WorkspaceOverrides      map[string]WorkspaceOverride `yaml:"workspace_overrides,omitempty" json:"-"`
+	Plugins                 Plugins                      `yaml:"plugins,omitempty" json:"-"`
 	workspaceConfigs        map[string]*Config
 	publishedRevision       string
 	setupVerified           bool
@@ -237,6 +238,9 @@ func (c *Config) validateBaseline() error {
 		return errors.New("routing_mode must be provider_first or tier_first")
 	}
 	if err := c.validateWorkTypes(); err != nil {
+		return err
+	}
+	if err := c.Plugins.Validate(); err != nil {
 		return err
 	}
 	return c.validateRules()

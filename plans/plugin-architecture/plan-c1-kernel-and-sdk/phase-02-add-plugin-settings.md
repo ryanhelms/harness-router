@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "add-plugin-settings"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: []
@@ -13,12 +13,12 @@ depends_on: []
 Add a strictly decoded `plugins:` section to `config.yaml`: a disabled list and per-slot contribution order. The loader reads it through the backend before the full decode. Plan B Phase 4 (store through the backend) is on `develop`.
 
 ## Tests (write first)
-- [ ] `TestPluginSettingsDefault`: a missing `plugins:` section means every linked plugin is enabled and nothing is reordered.
-- [ ] `plugins: {disabled: [images], order: {kernel.generate: [images]}}` round-trips through the file backend unchanged.
-- [ ] Unknown keys, duplicate IDs, a slot ID without a dot, or disabling `kernel` are rejected.
-- [ ] `TestPluginSettingsLenient`: `PluginSettings(raw)` reads only `plugins:` and succeeds on a document whose other sections would fail full validation.
-- [ ] `TestPluginsOutsideFingerprint`: changing `plugins:` does not change `setupFingerprint`, so routing does not relock.
-- [ ] A workspace override that sets `plugins:` is rejected.
+- [x] `TestPluginSettingsDefault`: a missing `plugins:` section means every linked plugin is enabled and nothing is reordered.
+- [x] `plugins: {disabled: [images], order: {kernel.generate: [images]}}` round-trips through the file backend unchanged.
+- [x] Unknown keys, duplicate IDs, a slot ID without a dot, or disabling `kernel` are rejected.
+- [x] `TestPluginSettingsLenient`: `PluginSettings(raw)` reads only `plugins:` and succeeds on a document whose other sections would fail full validation.
+- [x] `TestPluginsOutsideFingerprint`: changing `plugins:` does not change `setupFingerprint`, so routing does not relock.
+- [x] A workspace override that sets `plugins:` is rejected.
 
 ## Files
 - **Create:** `internal/config/plugins.go` (`Plugins{Disabled []string; Order map[string][]string}`, `PluginSettings(raw []byte)`)
@@ -32,7 +32,7 @@ Add a strictly decoded `plugins:` section to `config.yaml`: a disabled list and 
 3. Add the lenient reader for the loader.
 
 ## Success Criteria
-- [ ] Config tests pass; existing `config.yaml` fixtures load byte-for-byte unchanged.
+- [x] Config tests pass; existing `config.yaml` fixtures load byte-for-byte unchanged.
 
 ## Verify
 `cd ~/GitHub/ryanhelms/harness-router && out=$(GOWORK=off go test -mod=readonly -race -count=1 -v ./internal/config) && grep -q -- '--- PASS: TestPluginSettingsLenient' <<<"$out" && grep -q -- '--- PASS: TestPluginsOutsideFingerprint' <<<"$out" && make test`
