@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/ingress"
 	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"gopkg.in/yaml.v3"
@@ -191,6 +192,7 @@ type imageServer struct {
 	URL, Token, Workspace, Home string
 	voter                       *fakeVoter
 	client                      *http.Client
+	api                         *ingress.Server
 }
 
 func newImageServer(t *testing.T, opts imageServerOptions) *imageServer {
@@ -260,7 +262,7 @@ func serveImageHome(t *testing.T, home, workspace string, voter *fakeVoter) *ima
 			}
 		}
 	})
-	return &imageServer{URL: host.URL, Token: api.Token, Workspace: workspace, Home: home, voter: voter, client: host.Client()}
+	return &imageServer{URL: host.URL, Token: api.Token, Workspace: workspace, Home: home, voter: voter, client: host.Client(), api: api}
 }
 
 // do sends one request and returns the status and body.
@@ -432,12 +434,7 @@ func registerFakeImageWorkersOnce() {
 			{Version: 1, ID: fakeImageID, Protocol: "fakeimg", WireModel: "test/fake-image-wire", SquareSizes: []int{1024, 2048}},
 			{Version: 1, ID: fakeImageSmallID, Protocol: "fakeimg", WireModel: "test/fake-image-small-wire", SquareSizes: []int{1024}},
 		} {
-			// media.RegisterWorker no longer registers the model with the
-			// kernel catalog; the fake registers in both.
-			if err := config.RegisterGeneratorModel(imageGeneratorModel(c)); err != nil {
-				panic(err)
-			}
-			if err := media.RegisterWorker(c, fakeImage); err != nil {
+			if err := registerImageWorker(c, fakeImage); err != nil {
 				panic(err)
 			}
 		}

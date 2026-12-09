@@ -29,16 +29,7 @@ const pluginsDir = "internal/plugins/private"
 // pluginImportAllowlist holds the only exceptions, per file and import.
 // Every entry names the phase or decision that removes it. An entry the
 // file no longer needs fails the test, so the list cannot grow quietly.
-var pluginImportAllowlist = map[string]map[string]string{
-	// The end-to-end native image test builds a whole ingress server.
-	"internal/plugins/private/images/media/native_submission_test.go": {
-		"github.com/ryanhelms/harness-router/internal/config":      "C2 Phase 10",
-		"github.com/ryanhelms/harness-router/internal/ingress":     "C2 Phase 10",
-		"github.com/ryanhelms/harness-router/internal/kernel/host": "C2 Phase 10",
-		"github.com/ryanhelms/harness-router/internal/router":      "C2 Phase 10",
-		"github.com/ryanhelms/harness-router/internal/telemetry":   "C2 Phase 10",
-	},
-}
+var pluginImportAllowlist = map[string]map[string]string{}
 
 func TestImportBoundaryPlugins(t *testing.T) {
 	module, requires := readGoMod(t, "../go.mod")

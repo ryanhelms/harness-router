@@ -1,7 +1,7 @@
 ---
 phase: 10
 title: "register-images-plugin"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [8]  # also C1 Phases 7 and 11

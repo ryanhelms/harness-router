@@ -5,15 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
-	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
-	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"gopkg.in/yaml.v3"
 )
 
@@ -40,9 +37,9 @@ var linked = linkedPlugins
 
 // entriesWith is the linked plugins with backend as the kernel's provider,
 // or with no provider when backend is nil.
-func entriesWith(home string, backend config.Backend) []loader.Entry {
+func entriesWith(home string, backend config.Backend) []linkedPlugin {
 	entries := linked(home)
-	entries[0] = kernelEntry(backend)
+	entries[0] = linkedPlugin{Entry: kernelEntry(backend)}
 	return entries
 }
 
@@ -74,11 +71,11 @@ func TestBackendFailsClosed(t *testing.T) {
 	// serve stops before it takes the daemon lease or routes anything.
 	prior := linkedPlugins
 	t.Cleanup(func() { linkedPlugins = prior })
-	linkedPlugins = func(home string) []loader.Entry { return entriesWith(home, nil) }
+	linkedPlugins = func(home string) []linkedPlugin { return entriesWith(home, nil) }
 	if err := serve(ctx, home, nil); !errors.Is(err, errNoBackend) {
 		t.Fatalf("serve with no provider: err = %v", err)
 	}
-	linkedPlugins = func(home string) []loader.Entry {
+	linkedPlugins = func(home string) []linkedPlugin {
 		return entriesWith(home, readBackend{config.FileBackend(home), broken})
 	}
 	if err := serve(ctx, home, nil); !errors.Is(err, broken) {
@@ -216,19 +213,6 @@ func TestPluginsChangeNeedsRestart(t *testing.T) {
 	for _, tc := range differ {
 		if samePlugins(tc.a, tc.b) {
 			t.Errorf("%+v and %+v are the same", tc.a, tc.b)
-		}
-	}
-}
-
-// The images plugin's descriptors equal the kernel catalog's entries for
-// ming and flux3, sizes included, so routing and job validation agree.
-func TestImagesDescriptorsMatchKernelCatalog(t *testing.T) {
-	for _, w := range media.LocalWorkers() {
-		if g, ok := config.RegisteredGeneratorModel(w.ID); !ok || g != imageGeneratorModel(w) {
-			t.Fatalf("%s: catalog has %v %+v, images has %+v", w.ID, ok, g, imageGeneratorModel(w))
-		}
-		if c, ok := config.DescribeImage(w.ID); !ok || !reflect.DeepEqual(*c, imageDescription(w)) {
-			t.Fatalf("%s: catalog worker %v %+v, images worker %+v", w.ID, ok, c, w)
 		}
 	}
 }

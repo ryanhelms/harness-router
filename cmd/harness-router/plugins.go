@@ -8,15 +8,10 @@ import (
 	"slices"
 
 	"github.com/ryanhelms/harness-router/internal/config"
-	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ingress"
-	"github.com/ryanhelms/harness-router/internal/kernel/host"
 	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
 	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
-	"github.com/ryanhelms/harness-router/internal/plugins/private/images"
-	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
-	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 
@@ -24,50 +19,26 @@ import (
 // kernel.config.backend.
 var errNoBackend = errors.New("no configuration backend: nothing provides " + kernelslots.ConfigBackend)
 
-// init registers the images plugin's generator models with the kernel
-// catalog. config.init() registers the same descriptors until C2 Phase 11,
-// so this is a no-op; a descriptor that differs from a reserved one panics.
-// The images plugin also describes its models, sizes included, for
-// work-type summaries.
-func init() {
-	for _, w := range media.LocalWorkers() {
-		if err := config.RegisterGeneratorModel(imageGeneratorModel(w)); err != nil {
-			panic(fmt.Errorf("register %s: %w", w.ID, err))
-		}
-	}
-	config.SetImageDescriber(describeImageWorker)
-	linkImagesAdmission()
+// linkedPlugin is one plugin linked into this binary: its loader entry
+// and, for a plugin that adds to the composition, its link.
+type linkedPlugin struct {
+	loader.Entry
+	// link, if set, runs after the plugins load and the generators are
+	// selected, with whether plugins: left the plugin enabled.
+	link func(c *composed, enabled bool) (pluginLink, error)
 }
 
-// describeImageWorker describes a worker the images plugin can run.
-func describeImageWorker(id string) (config.ImageDescription, bool) {
-	w, ok := media.Worker(id)
-	if !ok {
-		return config.ImageDescription{}, false
-	}
-	return imageDescription(w), true
+// pluginLink is what a linked plugin adds to a composition.
+type pluginLink struct {
+	// serve, if set, gives the server the plugin's services.
+	serve func(s *ingress.Server)
+	// close, if set, undoes the link at shutdown.
+	close func()
 }
 
-// imageDescription is the summary's image_worker for an images worker.
-func imageDescription(w media.WorkerCapability) config.ImageDescription {
-	return config.ImageDescription{Version: w.Version, ID: w.ID, Protocol: w.Protocol, WireModel: w.WireModel, Sizes: w.SquareSizes}
-}
-
-// linkImagesAdmission sets the images plugin's admit and voter hint for
-// image.generate, through the kernel host's adapter. C2 Phase 10 moves
-// this behind kernel.generate.
-func linkImagesAdmission() {
-	router.SetAdmitter(config.ImageGeneration, func(ready func(string) bool) router.Admitter {
-		return host.Admitter(images.ID, images.Admitter{Ready: ready}.Admit)
-	})
-	h := images.VoterHint()
-	egress.SetVoterHint(config.ImageGeneration, &egress.VoterHint{Yes: h.Yes, No: h.No})
-}
-
-// imageGeneratorModel is the kernel catalog entry for an images worker.
-func imageGeneratorModel(w media.WorkerCapability) config.GeneratorModel {
-	return config.GeneratorModel{ID: w.ID, Protocol: w.Protocol, WireModel: w.WireModel, Capability: config.ImageGeneration}
-}
+// linkers are the optional plugins linked into this binary. Each build-tagged
+// plugins_<id>.go file adds its own in init.
+var linkers []func(home string) linkedPlugin
 
 // kernelEntry is the kernel's loader entry. It declares the kernel slot
 // table and contributes backend to kernel.config.backend; a nil backend
@@ -84,30 +55,54 @@ func kernelEntry(backend config.Backend) loader.Entry {
 	}}
 }
 
-// linkedPlugins returns every plugin linked into this binary, kernel first.
-// Until Plan E the file backend is the only kernel.config.backend provider.
-// Tests replace it.
-var linkedPlugins = func(home string) []loader.Entry {
-	return append([]loader.Entry{kernelEntry(config.FileBackend(home))}, ingress.GeneratorEntries()...)
+// linkedPlugins returns every plugin linked into this binary, kernel first,
+// then the built-in generators and the optional plugins. Until Plan E the
+// file backend is the only kernel.config.backend provider. Tests replace
+// it.
+var linkedPlugins = func(home string) []linkedPlugin {
+	out := []linkedPlugin{{Entry: kernelEntry(config.FileBackend(home))}}
+	for _, e := range ingress.GeneratorEntries() {
+		out = append(out, linkedPlugin{Entry: e})
+	}
+	for _, link := range linkers {
+		out = append(out, link(home))
+	}
+	return out
 }
 
 // composed is what the composition root builds before it serves: the
-// decoded store, the loaded plugins and the generator selected for each
-// capability. Close it at shutdown.
+// decoded store, the loaded plugins, the generator selected for each
+// capability and the plugins' links. Close it at shutdown.
 type composed struct {
 	store      *config.Store
 	loaded     *loader.Loaded
 	generators *ingress.Generators
 	plugins    config.Plugins // the plugins: settings Load used
+	links      []pluginLink
 }
 
-// Close stops the loaded plugins' broker.
-func (c *composed) Close() { c.loaded.Close() }
+// Close undoes the plugins' links, last first, and stops the loaded
+// plugins' broker.
+func (c *composed) Close() {
+	for i := len(c.links) - 1; i >= 0; i-- {
+		if c.links[i].close != nil {
+			c.links[i].close()
+		}
+	}
+	c.links = nil
+	c.loaded.Close()
+}
 
-// server returns an ingress server that calls the selected generators.
+// server returns an ingress server that calls the selected generators and
+// uses the linked plugins' services.
 func (c *composed) server(home, token string, log *telemetry.Store) *ingress.Server {
 	s := ingress.New(c.store, home, token, log)
 	s.UseGenerators(c.generators)
+	for _, l := range c.links {
+		if l.serve != nil {
+			l.serve(s)
+		}
+	}
 	return s
 }
 
@@ -115,7 +110,11 @@ func (c *composed) server(home, token string, log *telemetry.Store) *ingress.Ser
 // contributions only, read plugins: through it, load the plugins with those
 // settings, then decode the full policy. Any failure stops startup, so the
 // router never routes without a backend.
-func compose(ctx context.Context, home string, entries []loader.Entry) (*composed, error) {
+func compose(ctx context.Context, home string, linked []linkedPlugin) (*composed, error) {
+	entries := make([]loader.Entry, len(linked))
+	for i, p := range linked {
+		entries[i] = p.Entry
+	}
 	backend, err := selectBackend(entries)
 	if err != nil {
 		return nil, err
@@ -133,11 +132,22 @@ func compose(ctx context.Context, home string, entries []loader.Entry) (*compose
 		loaded.Close()
 		return nil, err
 	}
+	for _, p := range linked {
+		if p.link == nil {
+			continue
+		}
+		l, err := p.link(c, !slices.Contains(loaded.Disabled, p.ID))
+		if err != nil {
+			c.Close()
+			return nil, err
+		}
+		c.links = append(c.links, l)
+	}
 	// The Store reads through FileBackend(home): config.Store cannot take
 	// another backend yet. The file backend is the only provider until
 	// Plan E, which must hand the selected backend to the Store.
 	if c.store, err = load(home); err != nil {
-		loaded.Close()
+		c.Close()
 		return nil, err
 	}
 	return c, nil

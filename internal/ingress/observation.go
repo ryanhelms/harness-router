@@ -47,6 +47,9 @@ func (s *Server) observation(ctx context.Context, cwd string, q operation.Call) 
 	if err := operation.Decode(q.Arguments, &a); err != nil {
 		return nil, err
 	}
+	if s.Media == nil {
+		return nil, media.ErrUnavailable
+	}
 	switch q.Action {
 	case "list":
 		return s.Media.Page(cwd, a.After, a.Limit)

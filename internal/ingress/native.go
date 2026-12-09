@@ -3,9 +3,6 @@ package ingress
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,11 +18,14 @@ import (
 	"github.com/ryanhelms/harness-router/internal/ir"
 	"github.com/ryanhelms/harness-router/internal/kernel/broker"
 	"github.com/ryanhelms/harness-router/internal/kernel/capability"
+	"github.com/ryanhelms/harness-router/internal/kernel/host"
 	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
 	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
-	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
+	"github.com/ryanhelms/harness-router/internal/telemetry"
+	sdk "github.com/ryanhelms/harness-router/sdk/go"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/generatev1"
 )
 
 type NativeTurn struct {
@@ -132,13 +132,10 @@ func (s *Server) nativeTurn(w http.ResponseWriter, r *http.Request) {
 	s.dispatchNative(w, r, turn, req, c, d, started)
 }
 
-// Built-in generators. They are internal plugins that contribute to
-// kernel.generate, so they hold every grant. ImageGenerator is the kernel's
-// image executor until the images plugin replaces it (Plan C2).
-const (
-	TextGenerator  = "text"
-	ImageGenerator = "image"
-)
+// TextGenerator is the built-in text generator: an internal plugin that
+// contributes to kernel.generate, so it holds every grant. Images come from
+// the images plugin, which cmd links.
+const TextGenerator = "text"
 
 // kernel.generate methods.
 const (
@@ -146,10 +143,11 @@ const (
 	generateRun      = "run"
 )
 
-// generateRequest is the request of a kernel.generate call. describe uses
-// only Method. A run carries the turn: the call carries the prompt label,
-// and the private label for a private decision. Handlers run in process and
-// share the request: they must not keep or change it after they return.
+// generateRequest is the request of a kernel.generate call to a built-in
+// generator, which takes kernel types. describe uses only Method. A run
+// carries the turn: the call carries the prompt label, and the private
+// label for a private decision. Handlers run in process and share the
+// request: they must not keep or change it after they return.
 type generateRequest struct {
 	Method   string
 	Turn     NativeTurn
@@ -220,19 +218,8 @@ func generateText(ctx context.Context, req any) (any, error) {
 	})
 }
 
-// generateImage queues a local image job.
-func generateImage(ctx context.Context, req any) (any, error) {
-	what := generateDescription{
-		Capability:     config.ImageGeneration,
-		GatewayRefusal: "Image jobs require a native harness submission with a working directory",
-	}
-	return serveGenerate(ctx, req, what, func(_ context.Context, s *Server, g generateRequest) NativeResult {
-		return s.queueImage(g.Turn, g.Req, g.Decision, g.Started)
-	})
-}
-
-// GeneratorEntries returns the loader entries of the built-in text and
-// image generators. Their Register contributes one handler each and starts
+// GeneratorEntries returns the loader entries of the built-in generators:
+// text only. Their Register contributes one handler each and starts
 // nothing.
 func GeneratorEntries() []loader.Entry {
 	entry := func(id string, h broker.Handler) loader.Entry {
@@ -240,7 +227,7 @@ func GeneratorEntries() []loader.Entry {
 			return r.Contribute(kernelslots.Generate, h)
 		}}
 	}
-	return []loader.Entry{entry(TextGenerator, generateText), entry(ImageGenerator, generateImage)}
+	return []loader.Entry{entry(TextGenerator, generateText)}
 }
 
 // executor is the generator selected for one capability: the plugin the
@@ -251,6 +238,11 @@ type executor struct {
 	// refuseGateway, when set, is the HTTP 409 message the gateway answers
 	// for a local decision with this capability.
 	refuseGateway string
+	// sdk is set for an SDK generator: the kernel calls it with generate.v1
+	// envelopes, not kernel types.
+	sdk bool
+	// described is an SDK generator's describe reply.
+	described generatev1.DescribeReply
 }
 
 // Generators maps each capability to the one kernel.generate contributor
@@ -259,10 +251,25 @@ type Generators struct {
 	reg *capability.Registry[executor]
 }
 
+// Generator returns the plugin that serves a capability, and its describe
+// reply when it is an SDK generator.
+func (g *Generators) Generator(name string) (plugin string, d generatev1.DescribeReply, sdk bool, ok bool) {
+	x, ok := g.reg.Lookup(name)
+	if !ok {
+		return "", generatev1.DescribeReply{}, false, false
+	}
+	return x.plugin, x.described, x.sdk, true
+}
+
 // SelectGenerators asks every kernel.generate contributor of a loaded
 // registry what it serves, as the kernel, and selects one generator per
 // capability. Two generators for one capability, a describe that fails and
 // a plugin with two generators fail: the kernel could call only one of them.
+//
+// The built-in generators take kernel types. An SDK generator refuses them
+// with host.ErrNotEnvelope; the kernel then asks it again in generate.v1,
+// and checks that every model it describes is in the catalog as described.
+// A generator that does not match the catalog stops startup.
 func SelectGenerators(l *loader.Loaded) (*Generators, error) {
 	reg, err := selectGenerators(l)
 	if err != nil {
@@ -286,24 +293,65 @@ func selectGenerators(l *loader.Loaded) (*capability.Registry[executor], error) 
 			return nil, fmt.Errorf("ingress: %s contributes more than one generator", c.Plugin)
 		}
 		seen[c.Plugin] = true
-		ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
-		r, err := kernel.CallPlugin(ctx, kernelslots.Generate, c.Plugin, nil, generateRequest{Method: generateDescribe})
-		cancel()
-		if err == nil {
-			err = r.Err
-		}
+		x, name, err := describe(kernel, c.Plugin)
 		if err != nil {
-			return nil, fmt.Errorf("ingress: describe %s: %w", c.Plugin, err)
+			return nil, err
 		}
-		what, ok := r.Value.(generateDescription)
-		if !ok {
-			return nil, fmt.Errorf("ingress: describe %s returned %T", c.Plugin, r.Value)
-		}
-		if err := reg.Register(what.Capability, executor{plugin: c.Plugin, client: kernel, refuseGateway: what.GatewayRefusal}); err != nil {
+		if err := reg.Register(name, x); err != nil {
 			return nil, fmt.Errorf("ingress: %s: %w", c.Plugin, err)
 		}
 	}
 	return reg, nil
+}
+
+// describe asks one generator what it serves and returns its executor and
+// capability.
+func describe(kernel *broker.Client, plugin string) (executor, string, error) {
+	call := func(req any) (any, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
+		defer cancel()
+		r, err := kernel.CallPlugin(ctx, kernelslots.Generate, plugin, nil, req)
+		if err == nil {
+			err = r.Err
+		}
+		return r.Value, err
+	}
+	v, err := call(generateRequest{Method: generateDescribe})
+	if errors.Is(err, host.ErrNotEnvelope) {
+		return describeSDK(plugin, kernel, call)
+	}
+	if err != nil {
+		return executor{}, "", fmt.Errorf("ingress: describe %s: %w", plugin, err)
+	}
+	what, ok := v.(generateDescription)
+	if !ok {
+		return executor{}, "", fmt.Errorf("ingress: describe %s returned %T", plugin, v)
+	}
+	return executor{plugin: plugin, client: kernel, refuseGateway: what.GatewayRefusal}, what.Capability, nil
+}
+
+// describeSDK asks an SDK generator for its generate.v1 describe and checks
+// its models against the catalog.
+func describeSDK(plugin string, kernel *broker.Client, call func(any) (any, error)) (executor, string, error) {
+	v, err := call(sdk.Envelope{Method: generateDescribe, Value: generatev1.DescribeRequest{}})
+	if err != nil {
+		return executor{}, "", fmt.Errorf("ingress: describe %s: %w", plugin, err)
+	}
+	what, ok := v.(generatev1.DescribeReply)
+	if !ok {
+		return executor{}, "", fmt.Errorf("ingress: describe %s returned %T", plugin, v)
+	}
+	for _, m := range what.Models {
+		g, ok := config.RegisteredGeneratorModel(string(m.ID))
+		if !ok || g.Protocol != m.Protocol || g.WireModel != m.WireModel || g.Capability != string(what.Capability) {
+			return executor{}, "", fmt.Errorf("ingress: %s describes model %s, which the catalog does not hold as described", plugin, m.ID)
+		}
+	}
+	x := executor{plugin: plugin, client: kernel, sdk: true, described: what}
+	if what.GatewayRefusal != nil {
+		x.refuseGateway = *what.GatewayRefusal
+	}
+	return x, string(what.Capability), nil
 }
 
 // UseGenerators makes s call the generators g selected. Call it before s
@@ -386,32 +434,96 @@ func (s *Server) dispatchNative(w http.ResponseWriter, r *http.Request, turn Nat
 		return
 	}
 	labels := []broker.Label{broker.Prompt}
-	private := d.Private || d.Tier == "private"
+	private := host.Private(d)
 	if private {
 		labels = append(labels, broker.Private)
+	}
+	var call any = generateRequest{Method: generateRun, Turn: turn, Req: req, Config: c, Decision: d, Started: started}
+	if x.sdk {
+		// The generator gets the prompt the harness sent: routing may have
+		// stripped @tags from req.Prompt.
+		sent := *req
+		sent.Prompt = turn.Prompt
+		env, l, err := host.RunEnvelope(&sent, host.Turn{RequestID: turn.RequestID, HasAttachments: turn.HasAttachments}, d)
+		if err != nil {
+			reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: generatorFailed})
+			return
+		}
+		call, labels = env, l
 	}
 	// The deadline lets the broker stop waiting for a generator that
 	// ignores ctx; without one it would run the handler inline.
 	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), serverKey{}, s), s.generateTimeout())
 	defer cancel()
-	got, err := x.client.CallPlugin(ctx, kernelslots.Generate, x.plugin, labels,
-		generateRequest{Method: generateRun, Turn: turn, Req: req, Config: c, Decision: d, Started: started})
+	got, err := x.client.CallPlugin(ctx, kernelslots.Generate, x.plugin, labels, call)
 	if err == nil {
 		err = got.Err
 	}
-	result, ok := got.Value.(NativeResult)
-	switch {
-	case errors.Is(err, broker.ErrLabelDenied) || errors.Is(err, broker.ErrNoContributor):
+	if errors.Is(err, broker.ErrLabelDenied) || errors.Is(err, broker.ErrNoContributor) {
 		// The generator never saw the turn, so the kernel records it.
 		event := decisionEvent(req, d, started)
 		event.Status, event.PrivacyBlocked = http.StatusForbidden, private
 		s.Log.Record(event)
 		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: generatorRefused})
-	case err != nil || !ok:
-		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: generatorFailed})
-	default:
-		reply(w, 200, result)
+		return
 	}
+	if err == nil && x.sdk {
+		if run, ok := runReply(got.Value); ok {
+			s.Log.Record(runEvent(req, d, x.plugin, run, started))
+			reply(w, 200, nativeResult(run))
+			return
+		}
+	}
+	result, ok := got.Value.(NativeResult)
+	if err != nil || !ok {
+		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: generatorFailed})
+		return
+	}
+	reply(w, 200, result)
+}
+
+// runReply returns an SDK generator's run reply.
+func runReply(v any) (generatev1.RunReply, bool) {
+	switch r := v.(type) {
+	case generatev1.RunReply:
+		return r, true
+	case *generatev1.RunReply:
+		if r != nil {
+			return *r, true
+		}
+	}
+	return generatev1.RunReply{}, false
+}
+
+// nativeResult maps a run reply one to one to native result v1.
+func nativeResult(r generatev1.RunReply) NativeResult {
+	out := NativeResult{Version: 1, Action: string(r.Action)}
+	if r.Text != nil {
+		out.Text = *r.Text
+	}
+	if r.Job != nil {
+		out.JobID = r.Job.ID
+		if r.Job.URL != nil {
+			out.JobURL = *r.Job.URL
+		}
+	}
+	return out
+}
+
+// runEvent is the event of an SDK generator's run: the decision, the
+// reply's status, and the reply's extension merged into the plugin's
+// namespace. On a private turn decisionEvent keeps only the allowlisted
+// identifiers. A merge fails only when the decision's entry is not a JSON
+// object; the event then lacks the reply's extension, as it lacks the
+// malformed value.
+func runEvent(req *ir.Request, d router.Decision, plugin string, r generatev1.RunReply, started time.Time) telemetry.Event {
+	if len(r.Extension) > 0 {
+		_ = d.MergeExtension(plugin, json.RawMessage(r.Extension))
+	}
+	event := decisionEvent(req, d, started)
+	event.Backend = d.SelectedCandidate
+	event.Status = int(r.Status)
+	return event
 }
 
 func (s *Server) nativeText(ctx context.Context, req *ir.Request, c *config.Config, d router.Decision, started time.Time) NativeResult {
@@ -426,48 +538,4 @@ func (s *Server) nativeText(ctx context.Context, req *ir.Request, c *config.Conf
 		return NativeResult{Version: 1, Action: router.Block, Text: "The local model did not return a standalone text answer."}
 	}
 	return NativeResult{Version: 1, Action: router.Local, Text: answer.Text}
-}
-
-func (s *Server) queueImage(turn NativeTurn, req *ir.Request, d router.Decision, started time.Time) NativeResult {
-	if turn.RequestID == "" {
-		turn.RequestID = config.Random()
-	}
-	key := sha256.Sum256([]byte(turn.Harness + "\x00" + turn.RequestID))
-	job, err := s.Media.Submit(req.Cwd, media.Request{
-		Prompt: turn.Prompt, Size: d.ImageSize(), Seed: int64(binary.BigEndian.Uint32(key[:4])), IdempotencyKey: hex.EncodeToString(key[:]),
-		WorkType: d.WorkType, Model: d.SelectedCandidate, Candidates: d.Chain, Harness: turn.Harness, Reason: d.MetadataReason(),
-	})
-	if err != nil {
-		event := decisionEvent(req, d, started)
-		event.Backend = d.SelectedCandidate
-		event.Status = http.StatusServiceUnavailable
-		reason := "The local image worker could not accept the request."
-		switch {
-		case errors.Is(err, media.ErrQueueFull):
-			reason = "The local image queue is full. Try again after a job finishes."
-		case errors.Is(err, media.ErrConflict):
-			event.Status = 409
-			reason = "This request ID belongs to a different image submission."
-		case errors.Is(err, media.ErrInvalid):
-			event.Status = 400
-			reason = "The local image worker cannot accept these image settings."
-		}
-		s.Log.Record(event)
-		return NativeResult{Version: 1, Action: router.Block, Text: reason}
-	}
-	// The job ID reaches the trace only through decisionEvent, so a private
-	// turn keeps it by the private allowlist (images.job_id). Merging fails
-	// only when Extensions["images"] is not a JSON object; the trace then
-	// lacks the ID, as it lacks the malformed value.
-	_ = d.MergeImagesExtension(map[string]any{"job_id": job.ID})
-	event := decisionEvent(req, d, started)
-	event.Backend = d.SelectedCandidate
-	event.Status = http.StatusAccepted
-	s.Log.Record(event)
-	link := s.UI.JobLink(s.DashboardURL, req.Cwd, job.ID)
-	msg := fmt.Sprintf("Local image job %s (%s). Open the job to see its progress and PNG.", job.ID, job.Status)
-	if link != "" {
-		msg += "\n" + link
-	}
-	return NativeResult{Version: 1, Action: router.Local, Text: msg, JobID: job.ID, JobURL: link}
 }

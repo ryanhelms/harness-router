@@ -180,7 +180,7 @@ func TestSDKGeneratorInKernelSlot(t *testing.T) {
 			t.Fatalf("%s contributes %T, want broker.Handler", c.Plugin, c.Value)
 		}
 	}
-	if !slices.Equal(plugins, []string{ingress.TextGenerator, ingress.ImageGenerator, "audio"}) {
+	if !slices.Equal(plugins, []string{ingress.TextGenerator, "audio"}) {
 		t.Fatalf("kernel.generate contributors = %v", plugins)
 	}
 
