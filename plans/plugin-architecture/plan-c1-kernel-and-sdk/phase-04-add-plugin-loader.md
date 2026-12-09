@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "add-plugin-loader"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [1, 2]
