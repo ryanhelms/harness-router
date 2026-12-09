@@ -161,8 +161,32 @@ func TestKernelCannotCallWorker(t *testing.T) {
 }
 
 // The daemon has one image queue: the plugin's, shared by ingress and the
-// dashboard.
+// dashboard. ingress.New creates none (TestNewRegistersText).
 func TestComposeOneImageQueue(t *testing.T) {
+	home := writeVerifiedHome(t, reservedImageConfig)
+	p := images.New()
+	plugins := linkedPlugins(home)
+	for i := range plugins {
+		if plugins[i].ID == images.ID {
+			plugins[i] = linkedPlugin{Entry: imagesEntry(home, p), link: func(c *composed, enabled bool) (pluginLink, error) {
+				return linkImages(c, p, enabled)
+			}}
+		}
+	}
+	c, err := compose(context.Background(), home, plugins)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	api := c.server(home, "token", nil)
+	defer api.Close()
+	if api.Media == nil || api.Media != p.Manager() {
+		t.Fatal("the server's image queue is not the images plugin's")
+	}
+}
+
+// A job the plugin queued is in the server's queue.
+func TestComposeImageQueueSharesJobs(t *testing.T) {
 	s := newImageServer(t, imageServerOptions{})
 	if s.api.Media == nil {
 		t.Fatal("the server has no image queue")

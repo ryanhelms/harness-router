@@ -86,13 +86,13 @@ func TestBackendFailsClosed(t *testing.T) {
 // Setup holds decision-setup.lock through its live probes. Startup reads
 // plugins: without a transaction, so it never needs the lock.
 func TestBackendLockedBySetup(t *testing.T) {
-	home := writeHome(t, config.Unconfigured(), "plugins:\n  order:\n    kernel.generate: [image]\n")
+	home := writeHome(t, config.Unconfigured(), "plugins:\n  order:\n    kernel.generate: [images]\n")
 	c, err := compose(context.Background(), home, entriesWith(home, noBeginBackend{config.FileBackend(home)}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	if got := c.plugins.Order[kernelslots.Generate]; len(got) != 1 || got[0] != "image" {
+	if got := c.plugins.Order[kernelslots.Generate]; len(got) != 1 || got[0] != "images" {
 		t.Fatalf("plugins = %+v", c.plugins)
 	}
 }
