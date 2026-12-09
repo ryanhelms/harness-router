@@ -1,0 +1,502 @@
+package broker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ryanhelms/harness-router/internal/kernel/slots"
+)
+
+// setup builds a registry the way the loader would: add plugins, declare
+// slots, contribute handlers, resolve.
+type setup struct {
+	t *testing.T
+	r *slots.Registry
+}
+
+func newSetup(t *testing.T, plugins ...slots.Plugin) *setup {
+	t.Helper()
+	r := slots.New()
+	for _, p := range plugins {
+		if err := r.AddPlugin(p); err != nil {
+			t.Fatalf("AddPlugin(%s): %v", p.ID, err)
+		}
+	}
+	return &setup{t: t, r: r}
+}
+
+func (s *setup) declare(owner string, spec slots.SlotSpec) *setup {
+	s.t.Helper()
+	if spec.MinTier == 0 {
+		spec.MinTier = slots.ThirdParty
+	}
+	if err := slots.Declare[Handler](s.r, owner, spec); err != nil {
+		s.t.Fatalf("Declare(%s): %v", spec.ID, err)
+	}
+	return s
+}
+
+func (s *setup) contribute(plugin, slotID string, order int, h Handler) *setup {
+	s.t.Helper()
+	if err := s.r.Contribute(plugin, slotID, order, h); err != nil {
+		s.t.Fatalf("Contribute(%s → %s): %v", plugin, slotID, err)
+	}
+	return s
+}
+
+func (s *setup) broker() *Broker {
+	s.t.Helper()
+	if _, err := s.r.Resolve(nil); err != nil {
+		s.t.Fatalf("Resolve: %v", err)
+	}
+	return New(s.r, nil)
+}
+
+// calls records which plugins' handlers ran.
+type calls struct {
+	mu  sync.Mutex
+	ran []string
+}
+
+func (c *calls) handler(plugin string, reply any) Handler {
+	return func(context.Context, any) (any, error) {
+		c.mu.Lock()
+		c.ran = append(c.ran, plugin)
+		c.mu.Unlock()
+		return reply, nil
+	}
+}
+
+func (c *calls) did(plugin string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, p := range c.ran {
+		if p == plugin {
+			return true
+		}
+	}
+	return false
+}
+
+func replyOf(t *testing.T, replies []Reply, plugin string) Reply {
+	t.Helper()
+	for _, r := range replies {
+		if r.Plugin == plugin {
+			return r
+		}
+	}
+	t.Fatalf("no reply from %s in %+v", plugin, replies)
+	return Reply{}
+}
+
+func TestPrivateCallRefusedWithoutGrantOrLocalVerified(t *testing.T) {
+	var c calls
+	b := newSetup(t,
+		slots.Plugin{ID: "nogrant", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}, Locality: LocalVerified},
+		slots.Plugin{ID: "network", Tier: slots.ThirdParty, Grants: []Grant{PromptRead, PromptPrivate}, Locality: Network},
+		slots.Plugin{ID: "local", Tier: slots.ThirdParty, Grants: []Grant{PromptRead, PromptPrivate}, Locality: LocalVerified},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+		contribute("nogrant", "kernel.voter", 1, c.handler("nogrant", "a")).
+		contribute("network", "kernel.voter", 2, c.handler("network", "b")).
+		contribute("local", "kernel.voter", 3, c.handler("local", "c")).
+		broker()
+
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", []Label{Private}, "req")
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	for _, p := range []string{"nogrant", "network"} {
+		if r := replyOf(t, replies, p); !errors.Is(r.Err, ErrLabelDenied) || r.Value != nil {
+			t.Errorf("%s: got %+v, want ErrLabelDenied and no value", p, r)
+		}
+		if c.did(p) {
+			t.Errorf("%s: handler ran; private data was delivered", p)
+		}
+	}
+	if r := replyOf(t, replies, "local"); r.Err != nil || r.Value != "c" {
+		t.Errorf("local: got %+v, want value c", r)
+	}
+}
+
+func TestPromptCallRefusedWithoutPromptRead(t *testing.T) {
+	var c calls
+	b := newSetup(t,
+		slots.Plugin{ID: "blind", Tier: slots.ThirdParty, Locality: LocalVerified},
+		slots.Plugin{ID: "reader", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend, Labels: []Label{Prompt}}).
+		contribute("blind", "kernel.voter", 1, c.handler("blind", "a")).
+		contribute("reader", "kernel.voter", 2, c.handler("reader", "b")).
+		broker()
+
+	// The slot declares prompt; a caller that omits it still gets it checked.
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", nil, "req")
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if r := replyOf(t, replies, "blind"); !errors.Is(r.Err, ErrLabelDenied) {
+		t.Errorf("blind: got %+v, want ErrLabelDenied", r)
+	}
+	if c.did("blind") {
+		t.Error("blind: handler ran; prompt was delivered")
+	}
+	if r := replyOf(t, replies, "reader"); r.Err != nil || r.Value != "b" {
+		t.Errorf("reader: got %+v, want value b", r)
+	}
+}
+
+func TestUnknownLabelIsDenied(t *testing.T) {
+	var c calls
+	all := []Grant{PromptRead, PromptPrivate, "workspace.path", "workspace-path"}
+	b := newSetup(t,
+		slots.Plugin{ID: "p", Tier: slots.ThirdParty, Grants: all, Locality: LocalVerified},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+		contribute("p", "kernel.voter", 1, c.handler("p", "a")).
+		broker()
+
+	for _, l := range []Label{WorkspacePath, "made-up"} {
+		replies, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", []Label{l}, "req")
+		if err != nil {
+			t.Fatalf("%s: Call: %v", l, err)
+		}
+		if r := replyOf(t, replies, "p"); !errors.Is(r.Err, ErrLabelDenied) {
+			t.Errorf("%s: got %+v, want ErrLabelDenied", l, r)
+		}
+	}
+	if c.did("p") {
+		t.Error("handler ran for a label no grant covers")
+	}
+}
+
+func TestKernelContributionHoldsEveryLabel(t *testing.T) {
+	var c calls
+	b := newSetup(t).
+		declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Sealed, MinTier: slots.Internal}).
+		contribute(slots.Kernel, "kernel.voter", 1, c.handler(slots.Kernel, "k")).
+		broker()
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", []Label{Prompt, Private}, "req")
+	if err != nil || len(replies) != 1 || replies[0].Err != nil || replies[0].Value != "k" {
+		t.Fatalf("got %+v, %v; want one reply k", replies, err)
+	}
+}
+
+func TestNestedCallGetsCallersRemainingDeadline(t *testing.T) {
+	var inner time.Time
+	var innerOK bool
+	s := newSetup(t,
+		slots.Plugin{ID: "images", Tier: slots.Private, Locality: LocalVerified},
+		slots.Plugin{ID: "ming", Tier: slots.Private, Locality: LocalVerified, Requires: []string{"images"}},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.generate", Openness: slots.Extend}).
+		declare("images", slots.SlotSpec{ID: "images.worker", Openness: slots.Extend})
+	var b *Broker
+	s.contribute("images", "kernel.generate", 1, func(ctx context.Context, req any) (any, error) {
+		replies, err := b.Call(ctx, "images", "images.worker", nil, req)
+		if err != nil {
+			return nil, err
+		}
+		return replies[0].Value, replies[0].Err
+	})
+	s.contribute("ming", "images.worker", 1, func(ctx context.Context, _ any) (any, error) {
+		inner, innerOK = ctx.Deadline()
+		return "png", nil
+	})
+	b = s.broker()
+
+	deadline := time.Now().Add(time.Minute)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	replies, err := b.Call(ctx, slots.Kernel, "kernel.generate", nil, "req")
+	if err != nil || replies[0].Err != nil || replies[0].Value != "png" {
+		t.Fatalf("got %+v, %v", replies, err)
+	}
+	if !innerOK || !inner.Equal(deadline) {
+		t.Fatalf("nested deadline = %v (set %v), want the caller's %v", inner, innerOK, deadline)
+	}
+}
+
+func TestExpiredDeadlineRunsNoContributor(t *testing.T) {
+	var c calls
+	b := newSetup(t,
+		slots.Plugin{ID: "p", Tier: slots.ThirdParty},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+		contribute("p", "kernel.voter", 1, c.handler("p", "a")).
+		broker()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	replies, err := b.Call(ctx, slots.Kernel, "kernel.voter", nil, "req")
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if r := replyOf(t, replies, "p"); !errors.Is(r.Err, context.Canceled) {
+		t.Errorf("got %+v, want context.Canceled", r)
+	}
+	if c.did("p") {
+		t.Error("handler ran after the deadline")
+	}
+}
+
+// chain builds kernel.s → p1, p1.s → p2, …, p(n-1).s → pn. Each handler
+// calls the next slot; the last one returns "leaf".
+func chain(t *testing.T, n int, c *calls) *Broker {
+	t.Helper()
+	plugins := make([]slots.Plugin, n)
+	for i := range plugins {
+		plugins[i] = slots.Plugin{ID: fmt.Sprintf("p%d", i+1), Tier: slots.Private, Locality: LocalVerified}
+		if i > 0 {
+			plugins[i].Requires = []string{plugins[i-1].ID}
+		}
+	}
+	s := newSetup(t, plugins...).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.s", Openness: slots.Extend})
+	for _, p := range plugins[:n-1] {
+		s.declare(p.ID, slots.SlotSpec{ID: p.ID + ".s", Openness: slots.Extend})
+	}
+	var b *Broker
+	for i, p := range plugins {
+		slotID := "kernel.s"
+		if i > 0 {
+			slotID = plugins[i-1].ID + ".s"
+		}
+		id := p.ID
+		if i == n-1 {
+			s.contribute(id, slotID, 1, c.handler(id, "leaf"))
+			continue
+		}
+		s.contribute(id, slotID, 1, func(ctx context.Context, req any) (any, error) {
+			c.handler(id, nil)(ctx, req)
+			replies, err := b.Call(ctx, id, id+".s", nil, req)
+			if err != nil {
+				return nil, err
+			}
+			return replies[0].Value, replies[0].Err
+		})
+	}
+	b = s.broker()
+	return b
+}
+
+func TestFourNestingLevelsSucceed(t *testing.T) {
+	var c calls
+	b := chain(t, 4, &c)
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.s", nil, "req")
+	if err != nil || replies[0].Err != nil || replies[0].Value != "leaf" {
+		t.Fatalf("got %+v, %v; want leaf at depth 4", replies, err)
+	}
+}
+
+func TestFifthNestingLevelReturnsErrDepth(t *testing.T) {
+	var c calls
+	b := chain(t, 5, &c)
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.s", nil, "req")
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if r := replies[0]; !errors.Is(r.Err, ErrDepth) {
+		t.Fatalf("got %+v, want ErrDepth", r)
+	}
+	if c.did("p5") {
+		t.Fatal("the fifth level ran")
+	}
+}
+
+func TestReplyRejectedByValidatorReturnsErrReplyInvalid(t *testing.T) {
+	var c calls
+	onlyOK := func(reply any) error {
+		if reply != "ok" {
+			return fmt.Errorf("want ok, got %v", reply)
+		}
+		return nil
+	}
+	b := newSetup(t,
+		slots.Plugin{ID: "bad", Tier: slots.ThirdParty},
+		slots.Plugin{ID: "good", Tier: slots.ThirdParty},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend, Validator: onlyOK}).
+		contribute("bad", "kernel.voter", 1, c.handler("bad", "nope")).
+		contribute("good", "kernel.voter", 2, c.handler("good", "ok")).
+		broker()
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", nil, "req")
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if r := replyOf(t, replies, "bad"); !errors.Is(r.Err, ErrReplyInvalid) || r.Value != nil {
+		t.Errorf("bad: got %+v, want ErrReplyInvalid and the value dropped", r)
+	}
+	if r := replyOf(t, replies, "good"); r.Err != nil || r.Value != "ok" {
+		t.Errorf("good: got %+v", r)
+	}
+}
+
+func TestOwnerCannotPassLabelItDoesNotHold(t *testing.T) {
+	var c calls
+	b := newSetup(t,
+		slots.Plugin{ID: "images", Tier: slots.Private, Locality: LocalVerified},
+		slots.Plugin{ID: "ming", Tier: slots.Private, Grants: []Grant{PromptRead, PromptPrivate}, Locality: LocalVerified, Requires: []string{"images"}},
+	).declare("images", slots.SlotSpec{ID: "images.worker", Openness: slots.Extend}).
+		declare("images", slots.SlotSpec{ID: "images.prompted", Openness: slots.Extend, Labels: []Label{Prompt}}).
+		contribute("ming", "images.worker", 1, c.handler("ming", "a")).
+		contribute("ming", "images.prompted", 1, c.handler("ming", "b")).
+		broker()
+
+	for _, tc := range []struct {
+		slot   string
+		labels []Label
+	}{
+		{"images.worker", []Label{Prompt}},
+		{"images.worker", []Label{Private}},
+		{"images.prompted", nil}, // the slot's own label counts too
+	} {
+		replies, err := b.Call(context.Background(), "images", tc.slot, tc.labels, "req")
+		if !errors.Is(err, ErrLabelDenied) || replies != nil {
+			t.Errorf("%s %v: got %+v, %v; want ErrLabelDenied", tc.slot, tc.labels, replies, err)
+		}
+	}
+	if c.did("ming") {
+		t.Fatal("a contributor received a label its owner does not hold")
+	}
+}
+
+func TestNestedCallKeepsItsCallersLabels(t *testing.T) {
+	// images holds prompt.private, so it may receive a private turn. Its
+	// worker does not. A nested call that omits the label must still carry it.
+	var c calls
+	s := newSetup(t,
+		slots.Plugin{ID: "images", Tier: slots.Private, Grants: []Grant{PromptRead, PromptPrivate}, Locality: LocalVerified},
+		slots.Plugin{ID: "net", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}, Requires: []string{"images"}},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.generate", Openness: slots.Extend}).
+		declare("images", slots.SlotSpec{ID: "images.worker", Openness: slots.Extend})
+	var b *Broker
+	s.contribute("images", "kernel.generate", 1, func(ctx context.Context, req any) (any, error) {
+		replies, err := b.Call(ctx, "images", "images.worker", nil, req)
+		if err != nil {
+			return nil, err
+		}
+		return replies[0].Value, replies[0].Err
+	})
+	s.contribute("net", "images.worker", 1, c.handler("net", "leak"))
+	b = s.broker()
+
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.generate", []Label{Private}, "req")
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if r := replies[0]; !errors.Is(r.Err, ErrLabelDenied) {
+		t.Fatalf("got %+v, want ErrLabelDenied", r)
+	}
+	if c.did("net") {
+		t.Fatal("a nested call delivered private data to a network plugin")
+	}
+}
+
+func TestCallerMustOwnTheSlot(t *testing.T) {
+	var c calls
+	b := newSetup(t,
+		slots.Plugin{ID: "images", Tier: slots.Private},
+		slots.Plugin{ID: "other", Tier: slots.Private},
+		slots.Plugin{ID: "ming", Tier: slots.Private, Requires: []string{"images"}},
+	).declare("images", slots.SlotSpec{ID: "images.worker", Openness: slots.Extend}).
+		contribute("ming", "images.worker", 1, c.handler("ming", "a")).
+		broker()
+	for _, caller := range []string{"other", slots.Kernel, "nobody"} {
+		if _, err := b.Call(context.Background(), caller, "images.worker", nil, "req"); !errors.Is(err, ErrCaller) {
+			t.Errorf("caller %s: got %v, want ErrCaller", caller, err)
+		}
+	}
+	if c.did("ming") {
+		t.Fatal("a non-owner reached a contributor")
+	}
+}
+
+func TestNestedCallerCannotClaimAnotherIdentity(t *testing.T) {
+	// p runs inside a kernel call and claims to be the kernel.
+	var c calls
+	s := newSetup(t,
+		slots.Plugin{ID: "p", Tier: slots.Private},
+		slots.Plugin{ID: "q", Tier: slots.Private, Grants: []Grant{PromptRead}},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.a", Openness: slots.Extend}).
+		declare(slots.Kernel, slots.SlotSpec{ID: "kernel.b", Openness: slots.Extend})
+	var b *Broker
+	var nestedErr error
+	s.contribute("p", "kernel.a", 1, func(ctx context.Context, req any) (any, error) {
+		_, nestedErr = b.Call(ctx, slots.Kernel, "kernel.b", []Label{Prompt}, req)
+		return nil, nil
+	})
+	s.contribute("q", "kernel.b", 1, c.handler("q", "a"))
+	b = s.broker()
+	if _, err := b.Call(context.Background(), slots.Kernel, "kernel.a", nil, "req"); err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if !errors.Is(nestedErr, ErrCaller) {
+		t.Fatalf("nested call as kernel: got %v, want ErrCaller", nestedErr)
+	}
+	if c.did("q") {
+		t.Fatal("an impersonated call reached a contributor")
+	}
+}
+
+func TestUnknownSlotAndWrongContributionType(t *testing.T) {
+	s := newSetup(t)
+	if err := slots.Declare[string](s.r, slots.Kernel, slots.SlotSpec{ID: "kernel.str", Openness: slots.Sealed, MinTier: slots.Internal}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.r.Contribute(slots.Kernel, "kernel.str", 1, "not a handler"); err != nil {
+		t.Fatal(err)
+	}
+	b := s.broker()
+	if _, err := b.Call(context.Background(), slots.Kernel, "kernel.missing", nil, nil); !errors.Is(err, slots.ErrUnknown) {
+		t.Errorf("unknown slot: got %v, want slots.ErrUnknown", err)
+	}
+	if _, err := b.Call(context.Background(), slots.Kernel, "kernel.str", nil, nil); !errors.Is(err, ErrNotHandler) {
+		t.Errorf("string slot: got %v, want ErrNotHandler", err)
+	}
+}
+
+func TestHandlerErrorAndSpans(t *testing.T) {
+	boom := errors.New("boom")
+	var mu sync.Mutex
+	var spans []Span
+	s := newSetup(t,
+		slots.Plugin{ID: "ok", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}},
+		slots.Plugin{ID: "fails", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}},
+		slots.Plugin{ID: "blind", Tier: slots.ThirdParty},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend, Labels: []Label{Prompt}}).
+		contribute("ok", "kernel.voter", 1, func(context.Context, any) (any, error) { return "v", nil }).
+		contribute("fails", "kernel.voter", 2, func(context.Context, any) (any, error) { return "x", boom }).
+		contribute("blind", "kernel.voter", 3, func(context.Context, any) (any, error) { return "v", nil })
+	if _, err := s.r.Resolve(nil); err != nil {
+		t.Fatal(err)
+	}
+	b := New(s.r, func(sp Span) {
+		mu.Lock()
+		spans = append(spans, sp)
+		mu.Unlock()
+	})
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", nil, "req")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := replyOf(t, replies, "fails"); !errors.Is(r.Err, boom) || r.Value != nil {
+		t.Errorf("fails: got %+v, want boom and no value", r)
+	}
+	want := map[string]Outcome{"ok": OutcomeOK, "fails": OutcomeError, "blind": OutcomeLabelDenied}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(spans) != len(want) {
+		t.Fatalf("got %d spans, want %d: %+v", len(spans), len(want), spans)
+	}
+	for _, sp := range spans {
+		if sp.Caller != slots.Kernel || sp.Slot != "kernel.voter" || sp.Depth != 1 || sp.Outcome != want[sp.Plugin] || sp.Latency < 0 {
+			t.Errorf("span %+v", sp)
+		}
+	}
+
+	// A refused call records one span with no plugin.
+	spans = spans[:0]
+	mu.Unlock()
+	_, err = b.Call(context.Background(), "nobody", "kernel.voter", nil, "req")
+	mu.Lock()
+	if !errors.Is(err, ErrCaller) || len(spans) != 1 || spans[0].Plugin != "" || spans[0].Outcome != OutcomeRefused {
+		t.Fatalf("refused call: err %v, spans %+v", err, spans)
+	}
+}
