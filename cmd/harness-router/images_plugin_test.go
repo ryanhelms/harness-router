@@ -161,19 +161,13 @@ func TestKernelCannotCallWorker(t *testing.T) {
 	}
 }
 
-// The daemon has one image queue: the plugin's, shared by ingress and the
-// dashboard. ingress.New creates none (TestNewRegistersText).
+// The daemon has one image queue: the plugin's, which the jobs operation
+// reads through kernel.operation. ingress.New creates none
+// (TestNewRegistersText, TestIngressNoMedia).
 func TestComposeOneImageQueue(t *testing.T) {
+	registerFakeImageWorkers(t)
 	home := writeVerifiedHome(t, reservedImageConfig)
-	p := images.New()
-	plugins := linkedPlugins(home)
-	for i := range plugins {
-		if plugins[i].ID == images.ID {
-			plugins[i] = linkedPlugin{Entry: imagesEntry(home, p), link: func(c *composed, enabled bool) (pluginLink, error) {
-				return linkImages(c, p, enabled)
-			}}
-		}
-	}
+	p, plugins := linkedWithImages(home)
 	c, err := compose(context.Background(), home, plugins)
 	if err != nil {
 		t.Fatal(err)
@@ -181,15 +175,23 @@ func TestComposeOneImageQueue(t *testing.T) {
 	defer c.Close()
 	api := c.server(home, "token", nil)
 	defer api.Close()
-	if api.Media == nil || api.Media != p.Manager() {
-		t.Fatal("the server's image queue is not the images plugin's")
+	workspace, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err := p.Manager().Submit(workspace, media.Request{Model: fakeImageID, Size: 1024, Harness: "codex", WorkType: fakeImageType, Reason: "Image was requested", Prompt: "Draw a blue fox.", IdempotencyKey: "one-queue"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, raw := operateAt(t, api, workspace, "get", map[string]any{"id": job.ID}); status != 200 || decodeObject(t, raw)["id"] != job.ID {
+		t.Fatalf("the jobs operation does not read the images plugin's queue: HTTP %d %s", status, raw)
 	}
 }
 
 // A job the plugin queued is in the server's queue.
 func TestComposeImageQueueSharesJobs(t *testing.T) {
 	s := newImageServer(t, imageServerOptions{})
-	if s.api.Media == nil {
+	if s.images.Manager() == nil {
 		t.Fatal("the server has no image queue")
 	}
 	// A queued job is visible through the server's queue: the plugin
@@ -199,14 +201,14 @@ func TestComposeImageQueueSharesJobs(t *testing.T) {
 	if id == "" {
 		t.Fatalf("no job: %v", out)
 	}
-	if _, err := s.api.Media.Get(s.Workspace, id); err != nil {
+	if _, err := s.images.Manager().Get(s.Workspace, id); err != nil {
 		t.Fatalf("job %s is not in the server's queue: %v", id, err)
 	}
 }
 
 // plugins.disabled: [images] turns off the admitter and the describer the
-// images plugin set, and the server has no image queue. Close restores
-// them.
+// images plugin set, and the server has no image queue: jobs answers 503.
+// Close restores them.
 func TestImagesDisabledClearsLinks(t *testing.T) {
 	registerFakeImageWorkers(t)
 	home := writeVerifiedHome(t, reservedImageConfig+"plugins:\n  disabled: [images]\n")
@@ -224,8 +226,8 @@ func TestImagesDisabledClearsLinks(t *testing.T) {
 		t.Fatal("images is disabled but generates images")
 	}
 	api := c.server(home, "token", nil)
-	if api.Media != nil {
-		t.Fatal("images is disabled but the server has an image queue")
+	if status, raw := operateAt(t, api, t.TempDir(), "list", nil); status != 503 || errorMessage(t, raw) != "images is disabled" {
+		t.Fatalf("images is disabled but the server has an image queue: HTTP %d %s", status, raw)
 	}
 	api.Close()
 	c.Close()

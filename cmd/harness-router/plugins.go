@@ -72,11 +72,13 @@ var linkedPlugins = func(home string) []linkedPlugin {
 
 // composed is what the composition root builds before it serves: the
 // decoded store, the loaded plugins, the generator selected for each
-// capability and the plugins' links. Close it at shutdown.
+// capability, the plugin serving each plugin operation group and the
+// plugins' links. Close it at shutdown.
 type composed struct {
 	store      *config.Store
 	loaded     *loader.Loaded
 	generators *ingress.Generators
+	operations *ingress.Operations
 	plugins    config.Plugins // the plugins: settings Load used
 	links      []pluginLink
 }
@@ -94,10 +96,11 @@ func (c *composed) Close() {
 }
 
 // server returns an ingress server that calls the selected generators and
-// uses the linked plugins' services.
+// operations and uses the linked plugins' services.
 func (c *composed) server(home, token string, log *telemetry.Store) *ingress.Server {
 	s := ingress.New(c.store, home, token, log)
 	s.UseGenerators(c.generators)
+	s.UseOperations(c.operations)
 	for _, l := range c.links {
 		if l.serve != nil {
 			l.serve(s)
@@ -129,6 +132,10 @@ func compose(ctx context.Context, home string, linked []linkedPlugin) (*composed
 	}
 	c := &composed{loaded: loaded, plugins: settings}
 	if c.generators, err = ingress.SelectGenerators(loaded); err != nil {
+		loaded.Close()
+		return nil, err
+	}
+	if c.operations, err = ingress.SelectOperations(loaded); err != nil {
 		loaded.Close()
 		return nil, err
 	}

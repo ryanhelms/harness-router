@@ -127,7 +127,11 @@ func linkImages(c *composed, p *images.Plugin, enabled bool) (pluginLink, error)
 	})
 	return pluginLink{
 		serve: func(s *ingress.Server) {
-			s.UseMedia(p.Manager())
+			// The jobs operation reaches the queue through kernel.operation;
+			// admission and the dashboard still take it directly.
+			queue := p.Manager()
+			s.Engine.Admitters = router.Admitters(queue.ReadyFor)
+			s.UI.WithExecution(s.Engine, queue, s.Token)
 			p.SetJobLink(func(workspace, id string) string { return s.UI.JobLink(s.DashboardURL, workspace, id) })
 		},
 		close: func() {

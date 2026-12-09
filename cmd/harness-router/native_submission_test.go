@@ -35,7 +35,7 @@ func nativeImageReceipt(t *testing.T, modelID string, failRender bool) {
 	workspace := s.Workspace
 	finish := holdFakeImageRenders(t)
 	setFakeImageFail(failRender)
-	queue := s.api.Media
+	queue := s.images.Manager()
 	submit := func(prompt string) ingress.NativeResult {
 		t.Helper()
 		status, raw := s.do(t, http.MethodPost, "/_router/native-turn", s.bearer(), ingress.NativeTurn{Version: 1, Harness: "codex", Cwd: workspace, Prompt: prompt, RequestID: "stable-harness-submission"})
