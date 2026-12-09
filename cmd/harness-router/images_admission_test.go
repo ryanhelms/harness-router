@@ -4,10 +4,16 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/egress"
 )
 
 // dashboardHeaders opens a workspace dashboard session and returns the
@@ -70,5 +76,27 @@ func TestDashboardTryPromptAdmitsImageWorkType(t *testing.T) {
 	setFakeImageReady(false)
 	if d := try(); d["destination"] != "provider" || d["model"] != "" {
 		t.Fatalf("unready worker: %v", d)
+	}
+}
+
+// The binary links the images voter hint: the voter's question for an image
+// work type carries it, not the text hint (egress TestVoterPromptUnchanged
+// pins the full body).
+func TestBinaryLinksImagesVoterHint(t *testing.T) {
+	var body string
+	v := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		body = string(raw)
+		io.WriteString(w, `{"answers":{"work_0":{"noul":0.9}}}`)
+	}))
+	defer v.Close()
+	c := egress.NewForHome(t.TempDir())
+	defer c.HTTP.CloseIdleConnections()
+	art := config.WorkType{ID: "art", Name: "Art", Description: "Create an illustration.", Capability: config.ImageGeneration, Enabled: true, Candidates: []config.WorkCandidate{{Model: config.MingModelID}}}
+	if _, err := c.ScoreWorkTypes(context.Background(), config.Model{URL: v.URL, Protocol: "systemone", Model: "fixture"}, []config.WorkType{art}, "Draw a fox.", false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "The user wants a newly rendered image as the answer.") || strings.Contains(body, "The user wants a standalone text answer.") {
+		t.Fatalf("voter body %s", body)
 	}
 }
