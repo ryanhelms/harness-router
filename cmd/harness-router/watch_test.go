@@ -66,18 +66,28 @@ func TestWatchReloadsOncePerChange(t *testing.T) {
 	expect("no change", 0)
 	b.changes <- config.PolicyKey
 	expect("policy change", 1)
-	if err := os.WriteFile(receipt, []byte("a"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeReceipt(t, receipt, "a")
 	expect("receipt created", 2)
-	if err := os.WriteFile(receipt, []byte("bb"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	writeReceipt(t, receipt, "bb")
 	expect("receipt rewritten", 3)
 	if err := os.Remove(receipt); err != nil {
 		t.Fatal(err)
 	}
 	expect("receipt removed", 4)
+}
+
+// writeReceipt replaces the receipt atomically, as the router does. The
+// watcher may still be checking the receipt for the previous tick, and a
+// plain WriteFile could let it see a created but still empty file.
+func writeReceipt(t *testing.T, path, data string) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // A receipt change already on disk when a policy change arrives shares its
