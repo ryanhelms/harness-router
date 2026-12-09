@@ -72,7 +72,7 @@ func decisionSnapshot(raw []byte, c *Config) DecisionPolicySnapshot {
 	}
 	out := DecisionPolicySnapshot{Revision: revision(raw), RoutingMode: mode, DecisionModels: append([]string{}, c.Decision...), AvailableModels: []DecisionModelSummary{}, MinConfidence: c.Confidence, WorkTypeMargin: c.WorkTypeMargin, DecisionTimeout: c.DecisionTimeout, SetupVerified: c.SetupVerified()}
 	for id, m := range c.Models {
-		if m.Capability() == ImageGeneration || m.DecisionOnly() == c.TierFirst() {
+		if capability := m.Capability(); capability == ImageGeneration || capability == Unavailable || m.DecisionOnly() == c.TierFirst() {
 			continue
 		}
 		provider := "systemone"
