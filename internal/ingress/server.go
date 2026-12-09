@@ -11,6 +11,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/kernel/capability"
 	"github.com/ryanhelms/harness-router/internal/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
@@ -41,6 +42,7 @@ type Server struct {
 	FirstOutputBudget time.Duration
 	StreamIdleTimeout time.Duration
 	Media             *media.Manager
+	capabilities      *capability.Registry[executor] // nil selects the built-in text and image executors
 	history           *responseHistory
 	debug             chan payload
 	Config            *config.Store
@@ -61,7 +63,7 @@ func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
 	engine := router.New(cli)
 	engine.Available = queue.Available
 	console := ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home).WithExecution(engine, queue, token)
-	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, Media: queue, Token: token, Home: home, contexts: map[string]Workspace{}}
+	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, Media: queue, capabilities: newCapabilities(), Token: token, Home: home, contexts: map[string]Workspace{}}
 }
 func (s *Server) Close() { s.managed.close(); s.Media.Close(); s.history.close() }
 
@@ -427,10 +429,12 @@ func decisionEvent(r *ir.Request, d router.Decision, started time.Time) telemetr
 
 func (s *Server) execute(w http.ResponseWriter, ctx context.Context, r *ir.Request, c *config.Config, d router.Decision, prior *priorTurn, started time.Time) {
 	ev := decisionEvent(r, d, started)
-	if d.Capability == "image.generate" && d.Destination == router.Local {
+	// A capability without an executor keeps the text path here; only
+	// the native turn blocks it.
+	if x, ok := s.executor(d.Capability); ok && x.refuseGateway != "" && d.Destination == router.Local {
 		ev.Status = http.StatusConflict
 		s.Log.Record(ev)
-		problem(w, ev.Status, "Image jobs require a native harness submission with a working directory")
+		problem(w, ev.Status, x.refuseGateway)
 		return
 	}
 	if d.Destination == router.Provider {

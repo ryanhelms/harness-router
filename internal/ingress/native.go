@@ -17,6 +17,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/kernel/capability"
 	"github.com/ryanhelms/harness-router/internal/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 )
@@ -122,10 +123,66 @@ func (s *Server) nativeTurn(w http.ResponseWriter, r *http.Request) {
 		reply(w, 200, result)
 		return
 	}
-	if d.Capability == "image.generate" {
-		s.queueImage(w, turn, req, d, started)
+	s.dispatchNative(w, r, turn, req, c, d, started)
+}
+
+// executor runs a local decision for one capability. Executors are plain
+// function calls on the request goroutine.
+type executor struct {
+	native func(s *Server, w http.ResponseWriter, r *http.Request, turn NativeTurn, req *ir.Request, c *config.Config, d router.Decision, started time.Time)
+	// refuseGateway, when set, is the HTTP 409 message the gateway answers
+	// for a local decision with this capability.
+	refuseGateway string
+}
+
+// newCapabilities returns the built-in executors: text and image.
+func newCapabilities() *capability.Registry[executor] {
+	reg := capability.New[executor](config.TextGeneration)
+	for name, x := range map[string]executor{
+		config.TextGeneration: {native: (*Server).nativeText},
+		config.ImageGeneration: {
+			native: func(s *Server, w http.ResponseWriter, _ *http.Request, turn NativeTurn, req *ir.Request, _ *config.Config, d router.Decision, started time.Time) {
+				s.queueImage(w, turn, req, d, started)
+			},
+			refuseGateway: "Image jobs require a native harness submission with a working directory",
+		},
+	} {
+		if err := reg.Register(name, x); err != nil {
+			panic(err)
+		}
+	}
+	return reg
+}
+
+// builtinCapabilities serves a Server built without New. It is set in init
+// because the executors refer back to it through Server.execute.
+var builtinCapabilities *capability.Registry[executor]
+
+func init() { builtinCapabilities = newCapabilities() }
+
+// executor finds the executor for a capability; "" means text. A Server
+// without a registry uses the built-in executors.
+func (s *Server) executor(name string) (executor, bool) {
+	if s.capabilities == nil {
+		return builtinCapabilities.Lookup(name)
+	}
+	return s.capabilities.Lookup(name)
+}
+
+// dispatchNative runs a local native decision with its capability's executor.
+func (s *Server) dispatchNative(w http.ResponseWriter, r *http.Request, turn NativeTurn, req *ir.Request, c *config.Config, d router.Decision, started time.Time) {
+	x, ok := s.executor(d.Capability)
+	if !ok {
+		event := decisionEvent(req, d, started)
+		event.Status = http.StatusNotImplemented
+		s.Log.Record(event)
+		reply(w, 200, NativeResult{Version: 1, Action: router.Block, Text: "No executor for capability " + d.Capability})
 		return
 	}
+	x.native(s, w, r, turn, req, c, d, started)
+}
+
+func (s *Server) nativeText(w http.ResponseWriter, r *http.Request, _ NativeTurn, req *ir.Request, c *config.Config, d router.Decision, started time.Time) {
 	response := &nativeResponse{headers: make(http.Header)}
 	s.execute(response, r.Context(), req, c, d, nil, started)
 	var data ir.Object
