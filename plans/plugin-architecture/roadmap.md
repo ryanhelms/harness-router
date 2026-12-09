@@ -14,7 +14,7 @@ Harness Router runs as a locked kernel with internal, private and third-party pl
 |---|---|---|---|---|
 | [A. Move the repository](plan-a-move-repository/plan.md) | 0 | `ryanhelms/harness-router` with CI and releases; thin marketplace wrapper | shipped (v0.2.0) | - |
 | [B. Open the kernel seams](plan-b-kernel-seams/plan.md) | 1–3 | Decision extensions, capability registry, `config.Backend` and `Tx`, slot registry, broker | planned | A |
-| C. Ship the SDK and the first private plugin | 3 (built-ins), 4–5 | Built-ins registered as slots; `sdk/` schema, codegen, Go runtime, `testkit`, import-boundary test; `images` extracted with `images.worker`, `Host.State()`, UI panel | outline | B |
+| [C. Ship the SDK and the first private plugin](plan-c-sdk-and-images/plan.md) | 3 (built-ins), 4–5 | Built-ins registered as slots; `sdk/` schema, codegen, Go runtime, `testkit`, import-boundary test; `images` extracted with `images.worker`, `Host.State()`, UI panel | planned | B |
 | D. Open the third-party host | 6–7 | Shadow mode, evaluation sets, process host with sandbox-enforced locality, limits, revocation; TypeScript and Python SDKs; public repository | outline | C |
 | E. Complete the plugin surface | 8 | `native-sessions`, `tier-first-gateway`, adapter extraction, config layers and remote stores, `kernel.rules.matcher`, `kernel.state`, sinks, native-turn v2 | outline; split into several plans when reached | D |
 
