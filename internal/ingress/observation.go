@@ -7,7 +7,6 @@ import (
 	"strconv"
 
 	"github.com/ryanhelms/harness-router/internal/operation"
-	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 
@@ -38,27 +37,6 @@ func (s *Server) observation(ctx context.Context, cwd string, q operation.Call) 
 		}
 		return s.Log.Summary(ctx, f)
 	}
-	var a struct {
-		ID, Key, Prompt, After string
-		Limit                  int
-	}
-	// The CLI and MCP allow the page size to be omitted, as the dashboard does.
-	a.Limit = 50
-	if err := operation.Decode(q.Arguments, &a); err != nil {
-		return nil, err
-	}
-	if s.Media == nil {
-		return nil, media.ErrUnavailable
-	}
-	switch q.Action {
-	case "list":
-		return s.Media.Page(cwd, a.After, a.Limit)
-	case "get":
-		return s.Media.Get(cwd, a.ID)
-	case "cancel":
-		return s.Media.Cancel(cwd, a.ID)
-	case "retry":
-		return s.Media.Retry(cwd, a.ID, a.Key, a.Prompt)
-	}
-	return nil, media.ErrInvalid
+	// A plugin serves the rest (jobs: images) through kernel.operation.
+	return s.operations.call(ctx, q.Command, q.Action, cwd, q.Arguments)
 }

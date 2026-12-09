@@ -12,7 +12,6 @@ import (
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ir"
 	"github.com/ryanhelms/harness-router/internal/kernel/capability"
-	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"github.com/ryanhelms/harness-router/internal/ui"
@@ -41,8 +40,8 @@ type Server struct {
 	// Zero selects the defaults. Tests and embedded runtimes can supply tighter deadlines.
 	FirstOutputBudget time.Duration
 	StreamIdleTimeout time.Duration
-	Media             *media.Manager
 	capabilities      *capability.Registry[executor] // nil selects the built-in text executor
+	operations        *Operations                    // nil: no plugin serves an operation group
 	history           *responseHistory
 	debug             chan payload
 	Config            *config.Store
@@ -57,9 +56,10 @@ type Server struct {
 	contexts          map[string]Workspace
 }
 
-// New returns a server with the built-in generators and no image queue:
-// the composition root adds the images plugin's with UseGenerators and
-// UseMedia.
+// New returns a server with the built-in generators and no plugin
+// operations: the composition root adds the images plugin's generator with
+// UseGenerators, its jobs operation with UseOperations, and its job queue
+// to the dashboard (UI.WithExecution).
 func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
 	cli := egress.NewForHome(home)
 	engine := router.New(cli)
@@ -67,23 +67,10 @@ func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
 	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, capabilities: newCapabilities(), Token: token, Home: home, contexts: map[string]Workspace{}}
 }
 
-// UseMedia makes s use queue, the images plugin's job queue, for the jobs
-// operation and dashboard, and binds the admitters that run turns to its
-// worker check. Call it after the admitters are set and before s serves.
-// Without it Media stays nil: images is off, and jobs are unavailable. The
-// jobs operation and dashboard read Media until they move into the plugin
-// (C2 Phases 12 and 13).
-func (s *Server) UseMedia(queue *media.Manager) {
-	s.Media = queue
-	s.Engine.Admitters = router.Admitters(queue.ReadyFor)
-	s.UI.WithExecution(s.Engine, queue, s.Token)
-}
-
+// Close stops the server's own work. It closes no plugin's resources: the
+// composition root closes those when it closes the plugins' links.
 func (s *Server) Close() {
 	s.managed.close()
-	if s.Media != nil {
-		s.Media.Close()
-	}
 	s.history.close()
 }
 

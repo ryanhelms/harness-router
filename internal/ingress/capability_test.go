@@ -44,7 +44,8 @@ func capabilityServers(t *testing.T) map[string]*Server {
 }
 
 // New registers only the built-in text generator and no image queue: the
-// images plugin's generator and queue come from cmd (C2 Phase 10).
+// images plugin's generator and queue come from cmd (C2 Phase 10), and
+// the server has no queue field at all (TestIngressNoMedia).
 func TestNewRegistersText(t *testing.T) {
 	s := New(&config.Store{}, t.TempDir(), "token", capabilityLog(t))
 	defer s.Close()
@@ -55,9 +56,6 @@ func TestNewRegistersText(t *testing.T) {
 	}
 	if _, ok := s.capabilities.Lookup(config.ImageGeneration); ok {
 		t.Fatal("New registered an image generator")
-	}
-	if s.Media != nil {
-		t.Fatal("New created an image queue")
 	}
 }
 

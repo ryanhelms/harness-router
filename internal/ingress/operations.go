@@ -16,11 +16,16 @@ import (
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/harnesses"
 	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/kernel/broker"
+	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
+	"github.com/ryanhelms/harness-router/internal/kernel/loader"
+	"github.com/ryanhelms/harness-router/internal/kernel/slots"
 	"github.com/ryanhelms/harness-router/internal/operation"
-	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/sessions"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
+	sdk "github.com/ryanhelms/harness-router/sdk/go"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/operationv1"
 )
 
 type managedState struct {
@@ -214,22 +219,171 @@ func (s *Server) managedOperation(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		status := 400
+		var failed *operation.Error
 		switch {
+		case errors.As(err, &failed):
+			status = operation.Status(failed.Code)
 		case errors.Is(err, config.ErrSetupRequired):
 			status = 412
-		case errors.Is(err, sessions.ErrNotFound), errors.Is(err, harnesses.ErrOperation), errors.Is(err, media.ErrNotFound):
+		case errors.Is(err, sessions.ErrNotFound), errors.Is(err, harnesses.ErrOperation):
 			status = 404
 		case errors.Is(err, sessions.ErrDenied), errors.Is(err, sessions.ErrControl):
 			status = 403
-		case errors.Is(err, media.ErrQueueFull):
-			status = 429
-		case errors.Is(err, sessions.ErrConflict), errors.Is(err, media.ErrConflict):
+		case errors.Is(err, sessions.ErrConflict):
 			status = 409
-		case errors.Is(err, sessions.ErrUnavailable), errors.Is(err, sessions.ErrClosed), errors.Is(err, media.ErrUnavailable):
+		case errors.Is(err, sessions.ErrUnavailable), errors.Is(err, sessions.ErrClosed):
 			status = 503
 		}
 		problem(w, status, err.Error())
 		return
 	}
 	reply(w, 200, result)
+}
+
+// Operations maps each operation group a plugin serves to the plugin whose
+// kernel.operation contribution serves it. Create it with SelectOperations.
+type Operations struct {
+	client *broker.Client
+	groups map[string]string // group → plugin ID
+}
+
+// operationTimeout bounds one plugin operation call. The CLI waits 40 s
+// for the whole request.
+const operationTimeout = 30 * time.Second
+
+// SelectOperations asks every kernel.operation contributor of a loaded
+// registry which group it serves, as the kernel. A group has one server:
+// a contribution to a group the kernel serves, to a group another plugin
+// already serves, to a group operation does not reserve for that plugin,
+// or with an action the group lacks fails, and so does a plugin with two
+// groups. Disabled plugins contribute nothing.
+func SelectOperations(l *loader.Loaded) (*Operations, error) {
+	kernel, ok := l.Client(slots.Kernel)
+	if !ok {
+		return nil, errors.New("ingress: no kernel client")
+	}
+	o := &Operations{client: kernel, groups: map[string]string{}}
+	served := map[string]bool{}
+	for _, c := range l.Registry.Contributions(kernelslots.Operation) {
+		if served[c.Plugin] {
+			return nil, fmt.Errorf("ingress: %s contributes more than one operation group", c.Plugin)
+		}
+		served[c.Plugin] = true
+		d, err := describeOperation(kernel, c.Plugin)
+		if err != nil {
+			return nil, err
+		}
+		group := string(d.Group)
+		if operation.Builtin(group) {
+			return nil, fmt.Errorf("ingress: %s contributes operation group %s, which the kernel serves", c.Plugin, group)
+		}
+		if other, ok := o.groups[group]; ok {
+			return nil, fmt.Errorf("ingress: %s contributes operation group %s, which %s already serves", c.Plugin, group, other)
+		}
+		owner, ok := operation.Plugin(group)
+		if !ok {
+			return nil, fmt.Errorf("ingress: %s contributes operation group %s, which is not a known group", c.Plugin, group)
+		}
+		if owner != c.Plugin {
+			return nil, fmt.Errorf("ingress: %s contributes operation group %s, which is reserved for %s", c.Plugin, group, owner)
+		}
+		for _, a := range d.Actions {
+			if !operation.Known(group, string(a)) {
+				return nil, fmt.Errorf("ingress: %s describes action %s, which operation group %s lacks", c.Plugin, a, group)
+			}
+		}
+		o.groups[group] = c.Plugin
+	}
+	return o, nil
+}
+
+// describeOperation asks plugin's kernel.operation contribution for its
+// group.
+func describeOperation(kernel *broker.Client, plugin string) (operationv1.DescribeReply, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
+	defer cancel()
+	r, err := kernel.CallPlugin(ctx, kernelslots.Operation, plugin, nil, sdk.Envelope{Method: "describe", Value: operationv1.DescribeRequest{}})
+	if err == nil {
+		err = r.Err
+	}
+	if err != nil {
+		return operationv1.DescribeReply{}, fmt.Errorf("ingress: describe operations of %s: %w", plugin, err)
+	}
+	var d operationv1.DescribeReply
+	switch v := r.Value.(type) {
+	case operationv1.DescribeReply:
+		d = v
+	case *operationv1.DescribeReply:
+		if v == nil {
+			return d, fmt.Errorf("ingress: describe operations of %s: nil reply", plugin)
+		}
+		d = *v
+	default:
+		return d, fmt.Errorf("ingress: describe operations of %s returned %T", plugin, r.Value)
+	}
+	if err := d.Validate(); err != nil {
+		return d, fmt.Errorf("ingress: describe operations of %s: %w", plugin, err)
+	}
+	return d, nil
+}
+
+// UseOperations makes s dispatch plugin-served operation groups to the
+// plugins o selected. Without it, those groups answer 503: their plugin
+// is disabled. Call it before s serves requests.
+func (s *Server) UseOperations(o *Operations) { s.operations = o }
+
+// call runs action of the plugin-served group in the workspace cwd, through
+// kernel.operation, and returns the plugin's result. Every failure is an
+// *operation.Error: the plugin's error code and message, invalid arguments,
+// or unavailable when no plugin serves the group or the call failed.
+//
+// The call carries the workspace-path label, for cwd, and the prompt label,
+// because an action's arguments may hold a prompt (jobs retry).
+func (o *Operations) call(ctx context.Context, group, action, cwd string, raw json.RawMessage) (json.RawMessage, error) {
+	var plugin string
+	if o != nil {
+		plugin = o.groups[group]
+	}
+	if plugin == "" {
+		owner, _ := operation.Plugin(group)
+		return nil, &operation.Error{Code: operation.Unavailable, Message: owner + " is disabled"}
+	}
+	var args map[string]json.RawMessage
+	if err := operation.Decode(raw, &args); err != nil {
+		return nil, &operation.Error{Code: operation.Invalid, Message: err.Error()}
+	}
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+	env := sdk.Envelope{Method: "call", Value: operationv1.CallRequest{Action: operationv1.Name(action), Arguments: args, Cwd: cwd}}
+	r, err := o.client.CallPlugin(ctx, kernelslots.Operation, plugin, []broker.Label{broker.WorkspacePath, broker.Prompt}, env)
+	if err == nil {
+		err = r.Err
+	}
+	unavailable := &operation.Error{Code: operation.Unavailable, Message: plugin + " could not run the operation"}
+	if err != nil {
+		return nil, unavailable
+	}
+	var reply operationv1.CallReply
+	switch v := r.Value.(type) {
+	case operationv1.CallReply:
+		reply = v
+	case *operationv1.CallReply:
+		if v == nil {
+			return nil, unavailable
+		}
+		reply = *v
+	default:
+		return nil, unavailable
+	}
+	if (len(reply.Result) > 0) == (reply.Error != nil) || reply.Validate() != nil {
+		return nil, unavailable
+	}
+	if reply.Error != nil {
+		message := string(reply.Error.Code)
+		if reply.Error.Message != nil && *reply.Error.Message != "" {
+			message = *reply.Error.Message
+		}
+		return nil, &operation.Error{Code: string(reply.Error.Code), Message: message}
+	}
+	return reply.Result, nil
 }

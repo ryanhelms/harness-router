@@ -29,6 +29,7 @@ import (
 
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/ingress"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images"
 	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"gopkg.in/yaml.v3"
@@ -193,6 +194,7 @@ type imageServer struct {
 	voter                       *fakeVoter
 	client                      *http.Client
 	api                         *ingress.Server
+	images                      *images.Plugin // the linked images plugin; its Manager is the job queue
 }
 
 func newImageServer(t *testing.T, opts imageServerOptions) *imageServer {
@@ -233,7 +235,8 @@ func serveImageHome(t *testing.T, home, workspace string, voter *fakeVoter) *ima
 		t.Fatal(err)
 	}
 	// Build the server the way serve does: plugins first, then the store.
-	plugins, err := compose(context.Background(), home, linkedPlugins(home))
+	p, linked := linkedWithImages(home)
+	plugins, err := compose(context.Background(), home, linked)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +265,22 @@ func serveImageHome(t *testing.T, home, workspace string, voter *fakeVoter) *ima
 			}
 		}
 	})
-	return &imageServer{URL: host.URL, Token: api.Token, Workspace: workspace, Home: home, voter: voter, client: host.Client(), api: api}
+	return &imageServer{URL: host.URL, Token: api.Token, Workspace: workspace, Home: home, voter: voter, client: host.Client(), api: api, images: p}
+}
+
+// linkedWithImages returns the plugins linked into this binary with a
+// known images plugin, whose Manager is the daemon's job queue.
+func linkedWithImages(home string) (*images.Plugin, []linkedPlugin) {
+	p := images.New()
+	plugins := linkedPlugins(home)
+	for i := range plugins {
+		if plugins[i].ID == images.ID {
+			plugins[i] = linkedPlugin{Entry: imagesEntry(home, p), link: func(c *composed, enabled bool) (pluginLink, error) {
+				return linkImages(c, p, enabled)
+			}}
+		}
+	}
+	return p, plugins
 }
 
 // do sends one request and returns the status and body.

@@ -10,6 +10,7 @@ import (
 	sdk "github.com/ryanhelms/harness-router/sdk/go"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/generatev1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/imageworkerv1"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/operationv1"
 	"github.com/ryanhelms/harness-router/sdk/go/wire"
 )
 
@@ -26,8 +27,9 @@ const GatewayRefusal = "Image jobs require a native harness submission with a wo
 var newManager = media.New
 
 // Plugin is the images plugin. It declares images.worker, contributes one
-// worker per image model media can run, and contributes the image
-// generator to kernel.generate. Create it with New.
+// worker per image model media can run, the image generator to
+// kernel.generate and the jobs operation group to kernel.operation. Create
+// it with New.
 type Plugin struct {
 	mu      sync.Mutex
 	host    sdk.Host
@@ -69,13 +71,16 @@ func (p *Plugin) Register(r sdk.Registrar) error {
 			return err
 		}
 	}
-	return generatev1.Slot.Contribute(r, generator{p: p})
+	if err := generatev1.Slot.Contribute(r, generator{p: p}); err != nil {
+		return err
+	}
+	return operationv1.Slot.Contribute(r, jobs{p: p})
 }
 
 // Manager returns the plugin's job queue, creating it on first use. It is
 // the only media.Manager of a daemon, so the GPU lease has one holder. It
-// is nil before Register. cmd passes it to ingress and the dashboard until
-// the jobs operation and panel move into the plugin (C2 Phases 12 and 13).
+// is nil before Register. cmd passes it to the dashboard until the jobs
+// panel moves into the plugin (C2 Phase 13).
 func (p *Plugin) Manager() *media.Manager {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -88,7 +93,9 @@ func (p *Plugin) Manager() *media.Manager {
 	return p.manager
 }
 
-// Close stops the job queue, if it was created.
+// Close stops the job queue, if it was created. The composition root calls
+// it once, when it closes the plugin's link at shutdown: nothing else
+// closes the queue.
 func (p *Plugin) Close() {
 	p.mu.Lock()
 	m := p.manager
