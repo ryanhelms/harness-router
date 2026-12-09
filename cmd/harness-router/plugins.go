@@ -116,29 +116,21 @@ func selectBackend(entries []loader.Entry) (config.Backend, error) {
 	return providers[0], nil
 }
 
-// readPluginSettings reads the plugins: section through the backend. It
-// opens a transaction, so a backend that cannot begin one stops startup.
-// The file backend refuses Begin while setup holds decision-setup.lock;
-// the policy is then read without the lock, as Store.Reload reads it.
+// readPluginSettings reads the plugins: section through the backend,
+// exactly as Store.Reload reads the policy: without a transaction, so
+// startup never takes decision-setup.lock or creates files, and setup may
+// hold the lock while the daemon starts. A missing policy gives no
+// settings; the full decode then fails as it always has. Any other read
+// error stops startup.
 func readPluginSettings(ctx context.Context, b config.Backend) (config.Plugins, error) {
-	var raw []byte
-	tx, err := b.Begin(ctx, config.PolicyKey)
-	switch {
-	case err == nil:
-		raw = tx.Raw()
-		if err = tx.Close(); err != nil {
-			return config.Plugins{}, err
-		}
-	case errors.Is(err, config.ErrRoutingConflict):
-		doc, err := b.Read(ctx, config.PolicyKey)
-		if err != nil && !errors.Is(err, config.ErrNotFound) {
-			return config.Plugins{}, err
-		}
-		raw = doc.Raw
-	default:
+	doc, err := b.Read(ctx, config.PolicyKey)
+	if errors.Is(err, config.ErrNotFound) {
+		return config.Plugins{}, nil
+	}
+	if err != nil {
 		return config.Plugins{}, fmt.Errorf("configuration backend: %w", err)
 	}
-	return config.PluginSettings(raw)
+	return config.PluginSettings(doc.Raw)
 }
 
 // samePlugins reports whether two plugins: settings disable the same

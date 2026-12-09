@@ -21,7 +21,7 @@ Declare every kernel slot from the design table with its openness and minimum ti
 - [x] `TestGenerateDeliversOnlyToSelected` (ingress): with text, image and a fake third generator registered, a text turn reaches only the text handler, and an image turn only the image handler. The fake never receives a request.
 - [x] `TestGenerateCarriesPrivateLabel`: a private decision's call carries `prompt` and `private`. A generator without `prompt.private` or `LocalVerified` gets `ErrLabelDenied` and never sees the request.
 - [x] Executors return a `NativeResult` value; the kernel writes the reply. The gateway still answers 409 with the generator's `gateway_refusal` text for a local image decision.
-- [x] `TestBackendFailsClosed`: startup with no backend provider, or with a backend whose `Begin` fails, does not route.
+- [x] `TestBackendFailsClosed`: startup with no backend provider, or with a backend whose `Read` fails, does not route. (Lead review: startup reads `plugins:` with `Read`, never `Begin`, so it takes no lock and creates no files.)
 - [x] Two generators for one capability fail at load.
 
 ## Files

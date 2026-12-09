@@ -15,13 +15,23 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// beginBackend is the file backend with a Begin that fails with err.
-type beginBackend struct {
+// readBackend is the file backend with a Read that fails with err.
+type readBackend struct {
 	config.Backend
 	err error
 }
 
-func (b beginBackend) Begin(context.Context, config.Key) (config.Tx, error) { return nil, b.err }
+func (b readBackend) Read(context.Context, config.Key) (config.Document, error) {
+	return config.Document{}, b.err
+}
+
+// noBeginBackend is the file backend with a Begin that always fails:
+// startup must not open a transaction.
+type noBeginBackend struct{ config.Backend }
+
+func (noBeginBackend) Begin(context.Context, config.Key) (config.Tx, error) {
+	return nil, errors.New("startup opened a transaction")
+}
 
 // linked is the real linkedPlugins, kept for tests that replace it.
 var linked = linkedPlugins
@@ -55,8 +65,8 @@ func TestBackendFailsClosed(t *testing.T) {
 		t.Fatalf("no provider: err = %v, want errNoBackend", err)
 	}
 	broken := errors.New("backend unreachable")
-	if _, err := compose(ctx, home, entriesWith(home, beginBackend{config.FileBackend(home), broken})); !errors.Is(err, broken) {
-		t.Fatalf("Begin fails: err = %v, want %v", err, broken)
+	if _, err := compose(ctx, home, entriesWith(home, readBackend{config.FileBackend(home), broken})); !errors.Is(err, broken) {
+		t.Fatalf("Read fails: err = %v, want %v", err, broken)
 	}
 
 	// serve stops before it takes the daemon lease or routes anything.
@@ -67,25 +77,24 @@ func TestBackendFailsClosed(t *testing.T) {
 		t.Fatalf("serve with no provider: err = %v", err)
 	}
 	linkedPlugins = func(home string) []loader.Entry {
-		return entriesWith(home, beginBackend{config.FileBackend(home), broken})
+		return entriesWith(home, readBackend{config.FileBackend(home), broken})
 	}
 	if err := serve(ctx, home, nil); !errors.Is(err, broken) {
-		t.Fatalf("serve with a failing Begin: err = %v", err)
+		t.Fatalf("serve with a failing Read: err = %v", err)
 	}
 }
 
-// Setup holds decision-setup.lock through its live probes. A daemon that
-// starts then reads plugins: without the lock, as Reload does.
+// Setup holds decision-setup.lock through its live probes. Startup reads
+// plugins: without a transaction, so it never needs the lock.
 func TestBackendLockedBySetup(t *testing.T) {
 	home := writeHome(t, config.Unconfigured(), "plugins:\n  order:\n    kernel.generate: [image]\n")
-	locked := beginBackend{config.FileBackend(home), config.ErrRoutingConflict}
-	c, err := compose(context.Background(), home, entriesWith(home, locked))
+	c, err := compose(context.Background(), home, entriesWith(home, noBeginBackend{config.FileBackend(home)}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	if got := c.plugins.Order[kernelslots.Generate]; len(got) != 1 || got[0] != "image" {
-		t.Fatalf("plugins read under the setup lock = %+v", c.plugins)
+		t.Fatalf("plugins = %+v", c.plugins)
 	}
 }
 
@@ -105,6 +114,26 @@ func TestBackendLockHeldBySetup(t *testing.T) {
 	defer c.Close()
 	if len(c.plugins.Disabled) != 1 || c.plugins.Disabled[0] != "images" {
 		t.Fatalf("plugins read under the setup lock = %+v", c.plugins)
+	}
+}
+
+// Startup on a fresh home fails as before and creates nothing: no home
+// directory and no lock file.
+func TestStartupCreatesNothing(t *testing.T) {
+	ctx := context.Background()
+	missing := filepath.Join(t.TempDir(), "home")
+	if _, err := compose(ctx, missing, linkedPlugins(missing)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing home: err = %v, want a missing config.yaml", err)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("startup created the home directory: %v", err)
+	}
+	empty := t.TempDir()
+	if _, err := compose(ctx, empty, linkedPlugins(empty)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("empty home: err = %v, want a missing config.yaml", err)
+	}
+	if entries, err := os.ReadDir(empty); err != nil || len(entries) != 0 {
+		t.Fatalf("startup created files in an empty home: %v %v", entries, err)
 	}
 }
 
