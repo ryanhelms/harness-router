@@ -23,6 +23,52 @@ func MingModel() Model { return Model{Model: MingWireModel, Protocol: "ming", Lo
 
 func Flux3Model() Model { return Model{Model: Flux3WireModel, Protocol: "flux3", Local: true} }
 
+// Unavailable is the capability of a reserved first-party generator model
+// that no linked plugin registered. It differs from "" (decision-only), is
+// kept in the configuration and is never eligible for routing.
+const Unavailable = "unavailable"
+
+var kernelProtocols = []string{"chat", "anthropic", "ollama", "responses", "gemini", "systemone"}
+
+// GeneratorModel describes a non-text model a linked plugin contributes.
+// It holds data only: the plugin owns the code that executes it.
+type GeneratorModel struct {
+	ID         string `json:"id"`
+	Protocol   string `json:"protocol"`
+	WireModel  string `json:"wire_model"`
+	Capability string `json:"capability"`
+}
+
+// Model is the only configuration a generator model accepts.
+func (g GeneratorModel) Model() Model {
+	return Model{Model: g.WireModel, Protocol: g.Protocol, Local: true}
+}
+
+// reservedGenerators names the first-party generator models. A configuration
+// may keep one of these while its plugin is not linked; any other unknown
+// protocol stays fatal at load.
+var reservedGenerators = map[string]GeneratorModel{
+	MingModelID:  {MingModelID, "ming", MingWireModel, ImageGeneration},
+	Flux3ModelID: {Flux3ModelID, "flux3", Flux3WireModel, ImageGeneration},
+}
+
+func reservedProtocol(protocol string) bool {
+	for _, g := range reservedGenerators {
+		if g.Protocol == protocol {
+			return true
+		}
+	}
+	return false
+}
+
+// reservedUnavailable reports whether id names a reserved, unregistered
+// generator model configured exactly as its reservation: local, with no url
+// or key_env.
+func reservedUnavailable(id string, m Model) bool {
+	g, ok := reservedGenerators[id]
+	return ok && m.Capability() == Unavailable && m == g.Model()
+}
+
 // ImageWorkerCapability describes a trusted adapter's versioned wire contract.
 // Register adapters from Go at startup. YAML cannot supply a program or endpoint.
 type ImageWorkerCapability struct {
@@ -37,11 +83,52 @@ func (w ImageWorkerCapability) SupportsSize(size int) bool {
 	return slices.Contains(w.SquareSizes, size)
 }
 
-var imageWorkers = struct {
+type generatorCatalog struct {
+	models    map[string]GeneratorModel
+	protocols map[string]string // protocol -> capability
+	workers   map[string]ImageWorkerCapability
+}
+
+func (c generatorCatalog) clone() generatorCatalog {
+	out := generatorCatalog{models: map[string]GeneratorModel{}, protocols: map[string]string{}, workers: map[string]ImageWorkerCapability{}}
+	for k, v := range c.models {
+		out.models[k] = v
+	}
+	for k, v := range c.protocols {
+		out.protocols[k] = v
+	}
+	for k, v := range c.workers {
+		v.SquareSizes = slices.Clone(v.SquareSizes)
+		out.workers[k] = v
+	}
+	return out
+}
+
+var generators = struct {
 	sync.RWMutex
-	byID      map[string]ImageWorkerCapability
-	protocols map[string]bool
-}{byID: map[string]ImageWorkerCapability{}, protocols: map[string]bool{}}
+	generatorCatalog
+}{generatorCatalog: generatorCatalog{}.clone()}
+
+// GeneratorCatalog is an opaque copy of the registered generator models.
+// Tests take one and restore it with t.Cleanup; compare two with reflect.DeepEqual.
+type GeneratorCatalog struct{ c generatorCatalog }
+
+// SnapshotGeneratorCatalog copies the registered generator models.
+func SnapshotGeneratorCatalog() GeneratorCatalog {
+	generators.RLock()
+	defer generators.RUnlock()
+	return GeneratorCatalog{generators.clone()}
+}
+
+// RestoreGeneratorCatalog replaces the registered generator models with a
+// snapshot. The zero GeneratorCatalog empties the catalog. It is meant for
+// tests; production code registers at startup only.
+func RestoreGeneratorCatalog(s GeneratorCatalog) {
+	next := s.c.clone()
+	generators.Lock()
+	defer generators.Unlock()
+	generators.generatorCatalog = next
+}
 
 func init() {
 	for _, d := range []ImageWorkerCapability{
@@ -53,9 +140,52 @@ func init() {
 		}
 	}
 }
+
+// RegisterGeneratorModel adds a linked plugin's generator model. Registering
+// an identical descriptor again is a no-op; a different descriptor for a known
+// ID, a kernel protocol or a protocol with another capability is rejected.
+func RegisterGeneratorModel(g GeneratorModel) error {
+	generators.Lock()
+	defer generators.Unlock()
+	return registerGeneratorLocked(g)
+}
+
+func registerGeneratorLocked(g GeneratorModel) error {
+	if !decisionModelID.MatchString(g.ID) || !workTypeID.MatchString(g.Protocol) || !ruleText(g.WireModel, 256) ||
+		g.Capability != ImageGeneration || slices.Contains(kernelProtocols, g.Protocol) {
+		return errors.New("invalid generator model")
+	}
+	if r, reserved := reservedGenerators[g.ID]; reserved && r != g {
+		return errors.New("generator model does not match its reserved ID")
+	}
+	if prior, exists := generators.models[g.ID]; exists {
+		if prior == g {
+			return nil
+		}
+		return errors.New("generator model ID already registered")
+	}
+	if capability, exists := generators.protocols[g.Protocol]; exists && capability != g.Capability {
+		return errors.New("generator protocol already registered with another capability")
+	}
+	generators.models[g.ID] = g
+	generators.protocols[g.Protocol] = g.Capability
+	return nil
+}
+
+// RegisteredGeneratorModel returns the generator model a linked plugin
+// registered under id.
+func RegisteredGeneratorModel(id string) (GeneratorModel, bool) {
+	generators.RLock()
+	defer generators.RUnlock()
+	g, ok := generators.models[id]
+	return g, ok
+}
+
+// RegisterImageWorker is a shim until images owns its sizes (C2 Phase 8): it
+// registers the generator model and keeps the worker's square sizes.
 func RegisterImageWorker(d ImageWorkerCapability) error {
 	if d.Version != 1 || !decisionModelID.MatchString(d.ID) || !workTypeID.MatchString(d.Protocol) || !ruleText(d.WireModel, 256) || len(d.SquareSizes) == 0 || len(d.SquareSizes) > 32 ||
-		slices.Contains([]string{"chat", "anthropic", "ollama", "responses", "gemini", "systemone"}, d.Protocol) {
+		slices.Contains(kernelProtocols, d.Protocol) {
 		return errors.New("invalid image worker capability")
 	}
 	d.SquareSizes = slices.Clone(d.SquareSizes)
@@ -65,22 +195,24 @@ func RegisterImageWorker(d ImageWorkerCapability) error {
 			return errors.New("invalid image worker sizes")
 		}
 	}
-	imageWorkers.Lock()
-	defer imageWorkers.Unlock()
-	if prior, exists := imageWorkers.byID[d.ID]; exists {
+	generators.Lock()
+	defer generators.Unlock()
+	if prior, exists := generators.workers[d.ID]; exists {
 		if reflect.DeepEqual(prior, d) {
 			return nil
 		}
 		return errors.New("image worker ID already registered")
 	}
-	imageWorkers.byID[d.ID] = d
-	imageWorkers.protocols[d.Protocol] = true
+	if err := registerGeneratorLocked(GeneratorModel{d.ID, d.Protocol, d.WireModel, ImageGeneration}); err != nil {
+		return err
+	}
+	generators.workers[d.ID] = d
 	return nil
 }
 func ImageWorker(id string) (ImageWorkerCapability, bool) {
-	imageWorkers.RLock()
-	defer imageWorkers.RUnlock()
-	d, ok := imageWorkers.byID[id]
+	generators.RLock()
+	defer generators.RUnlock()
+	d, ok := generators.workers[id]
 	d.SquareSizes = slices.Clone(d.SquareSizes)
 	return d, ok
 }
@@ -91,6 +223,10 @@ func ImageModel(id string) (Model, bool) {
 	}
 	return Model{Model: d.WireModel, Protocol: d.Protocol, Local: true}, true
 }
+
+// Capability reports what a model produces. An unknown protocol reports
+// TextGeneration so validation rejects it as "unknown protocol"; only a
+// reserved, unregistered generator protocol reports Unavailable.
 func (m Model) Capability() string {
 	switch m.Protocol {
 	case "systemone":
@@ -98,11 +234,14 @@ func (m Model) Capability() string {
 	case "chat", "ollama", "anthropic", "responses", "gemini":
 		return TextGeneration
 	}
-	imageWorkers.RLock()
-	image := imageWorkers.protocols[m.Protocol]
-	imageWorkers.RUnlock()
-	if image {
-		return ImageGeneration
+	generators.RLock()
+	capability, registered := generators.protocols[m.Protocol]
+	generators.RUnlock()
+	if registered {
+		return capability
+	}
+	if reservedProtocol(m.Protocol) {
+		return Unavailable
 	}
 	return TextGeneration
 }
@@ -175,7 +314,12 @@ func (c *Config) validateWorkTypes() error {
 		seen := map[string]bool{}
 		for _, candidate := range w.Candidates {
 			m, ok := c.Models[candidate.Model]
-			if !ok || seen[candidate.Model] || m.Capability() != w.Capability {
+			capability := m.Capability()
+			if ok && reservedUnavailable(candidate.Model, m) {
+				// Kept and valid, but never eligible: the router skips it.
+				capability = reservedGenerators[candidate.Model].Capability
+			}
+			if !ok || seen[candidate.Model] || capability != w.Capability {
 				return fmt.Errorf("work type %q needs distinct configured models with capability %s", w.ID, w.Capability)
 			}
 			if candidate.Preference != "" && !workText(candidate.Preference, 512) {

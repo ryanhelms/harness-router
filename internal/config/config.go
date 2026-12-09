@@ -185,8 +185,16 @@ func (c *Config) validateBaseline() error {
 		return errors.New("tier_first needs a nonempty default tier")
 	}
 	for id, m := range c.Models {
-		if m.Capability() == ImageGeneration {
-			if builtin, ok := ImageModel(id); !ok || m != builtin {
+		switch m.Capability() {
+		case Unavailable:
+			// A reserved first-party generator whose plugin is not linked is
+			// kept but never eligible. Any other shape falls through to the
+			// endpoint and protocol checks below, which reject it.
+			if reservedUnavailable(id, m) {
+				continue
+			}
+		case ImageGeneration:
+			if g, ok := RegisteredGeneratorModel(id); !ok || g.Capability != ImageGeneration || m != g.Model() {
 				return errors.New("image models use only their registered local worker definition")
 			}
 			continue

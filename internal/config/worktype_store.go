@@ -18,6 +18,9 @@ type WorkModelSummary struct {
 	Model       string                 `json:"model"`
 	Local       bool                   `json:"local"`
 	Capability  string                 `json:"capability"`
+	// Available is false only for a reserved generator model whose plugin is
+	// not linked; Capability then names the capability it would have.
+	Available *bool `json:"available,omitempty"`
 }
 type WorkTypeSnapshot struct {
 	Revision    string              `json:"revision"`
@@ -88,6 +91,10 @@ func workSnapshot(raw []byte, c *Config, workspace string, viewer ...string) Wor
 	for id, m := range view.Models {
 		if !m.DecisionOnly() {
 			summary := WorkModelSummary{ID: id, Model: m.Model, Local: m.Local, Capability: m.Capability()}
+			if reservedUnavailable(id, m) {
+				unavailable := false
+				summary.Capability, summary.Available = reservedGenerators[id].Capability, &unavailable
+			}
 			if worker, ok := ImageWorker(id); ok && m.Capability() == ImageGeneration {
 				summary.ImageWorker = &worker
 			}
