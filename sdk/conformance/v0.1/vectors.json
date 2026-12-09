@@ -1,0 +1,1574 @@
+{
+  "schema": "0.1",
+  "description": "Conformance vectors for the v0.1 public contracts, keyed by contract ID. Each vector names a method, a direction (request or reply) and the contract's $defs type for it, and lists cases. A case's value must validate against that type exactly when valid is true. A host refuses an invalid request before the plugin runs; a plugin's reply must validate.",
+  "contracts": {
+    "generate.v1": [
+      {
+        "method": "describe",
+        "direction": "request",
+        "type": "DescribeRequest",
+        "cases": [
+          {
+            "name": "describe request",
+            "valid": true,
+            "value": {}
+          },
+          {
+            "name": "describe request with an unknown field",
+            "valid": false,
+            "value": {
+              "verbose": true
+            }
+          }
+        ]
+      },
+      {
+        "method": "describe",
+        "direction": "reply",
+        "type": "DescribeReply",
+        "cases": [
+          {
+            "name": "image generator",
+            "valid": true,
+            "value": {
+              "capability": "image.generate",
+              "models": [
+                {
+                  "id": "ming",
+                  "protocol": "ming",
+                  "wire_model": "ming-lite"
+                },
+                {
+                  "id": "flux3",
+                  "protocol": "flux3",
+                  "wire_model": "flux3-dev"
+                }
+              ],
+              "voter_hint": {
+                "yes": "The user wants a newly rendered image as the answer.",
+                "no": "Discussing a design, writing a prompt or caption, analyzing or editing an existing image, or using external tools."
+              },
+              "gateway_refusal": "Image jobs require a native harness submission with a working directory"
+            }
+          },
+          {
+            "name": "text generator with no fixed models",
+            "valid": true,
+            "value": {
+              "capability": "text.generate",
+              "models": [],
+              "gateway_refusal": ""
+            }
+          },
+          {
+            "name": "describe reply without capability",
+            "valid": false,
+            "value": {
+              "models": [
+                {
+                  "id": "ming",
+                  "protocol": "ming",
+                  "wire_model": "ming-lite"
+                },
+                {
+                  "id": "flux3",
+                  "protocol": "flux3",
+                  "wire_model": "flux3-dev"
+                }
+              ],
+              "voter_hint": {
+                "yes": "The user wants a newly rendered image as the answer.",
+                "no": "Discussing a design, writing a prompt or caption, analyzing or editing an existing image, or using external tools."
+              },
+              "gateway_refusal": "Image jobs require a native harness submission with a working directory"
+            }
+          },
+          {
+            "name": "describe reply without models",
+            "valid": false,
+            "value": {
+              "capability": "image.generate",
+              "voter_hint": {
+                "yes": "The user wants a newly rendered image as the answer.",
+                "no": "Discussing a design, writing a prompt or caption, analyzing or editing an existing image, or using external tools."
+              },
+              "gateway_refusal": "Image jobs require a native harness submission with a working directory"
+            }
+          },
+          {
+            "name": "describe reply with a bad capability",
+            "valid": false,
+            "value": {
+              "capability": "image",
+              "models": []
+            }
+          },
+          {
+            "name": "describe reply with a model missing wire_model",
+            "valid": false,
+            "value": {
+              "capability": "image.generate",
+              "models": [
+                {
+                  "id": "ming",
+                  "protocol": "ming"
+                }
+              ]
+            }
+          },
+          {
+            "name": "describe reply with a voter hint missing no",
+            "valid": false,
+            "value": {
+              "capability": "image.generate",
+              "models": [],
+              "voter_hint": {
+                "yes": "an image"
+              }
+            }
+          },
+          {
+            "name": "describe reply with an uppercase protocol",
+            "valid": false,
+            "value": {
+              "capability": "image.generate",
+              "models": [
+                {
+                  "id": "ming",
+                  "protocol": "Ming",
+                  "wire_model": "m"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "method": "admit",
+        "direction": "request",
+        "type": "AdmitRequest",
+        "cases": [
+          {
+            "name": "admit request",
+            "valid": true,
+            "value": {
+              "facts": {
+                "prompt": "draw a lighthouse at dusk",
+                "private": false,
+                "matched_rule": false,
+                "preview": false
+              },
+              "work_type": {
+                "id": "image",
+                "capability": "image.generate",
+                "positive_examples": [
+                  "draw a cat"
+                ]
+              },
+              "candidates": [
+                "ming",
+                "flux3"
+              ]
+            }
+          },
+          {
+            "name": "admit request for a private preview",
+            "valid": true,
+            "value": {
+              "facts": {
+                "prompt": "draw a lighthouse at dusk",
+                "private": true,
+                "matched_rule": true,
+                "preview": true
+              },
+              "work_type": {
+                "id": "image",
+                "capability": "image.generate"
+              },
+              "candidates": []
+            }
+          },
+          {
+            "name": "admit request without facts",
+            "valid": false,
+            "value": {
+              "work_type": {
+                "id": "image",
+                "capability": "image.generate",
+                "positive_examples": [
+                  "draw a cat"
+                ]
+              },
+              "candidates": [
+                "ming",
+                "flux3"
+              ]
+            }
+          },
+          {
+            "name": "admit request without work_type",
+            "valid": false,
+            "value": {
+              "facts": {
+                "prompt": "draw a lighthouse at dusk",
+                "private": false,
+                "matched_rule": false,
+                "preview": false
+              },
+              "candidates": [
+                "ming",
+                "flux3"
+              ]
+            }
+          },
+          {
+            "name": "admit request without candidates",
+            "valid": false,
+            "value": {
+              "facts": {
+                "prompt": "draw a lighthouse at dusk",
+                "private": false,
+                "matched_rule": false,
+                "preview": false
+              },
+              "work_type": {
+                "id": "image",
+                "capability": "image.generate",
+                "positive_examples": [
+                  "draw a cat"
+                ]
+              }
+            }
+          },
+          {
+            "name": "admit request with facts missing private",
+            "valid": false,
+            "value": {
+              "facts": {
+                "prompt": "draw a lighthouse at dusk",
+                "matched_rule": false,
+                "preview": false
+              },
+              "work_type": {
+                "id": "image",
+                "capability": "image.generate",
+                "positive_examples": [
+                  "draw a cat"
+                ]
+              },
+              "candidates": [
+                "ming"
+              ]
+            }
+          },
+          {
+            "name": "admit request with more than eight candidates",
+            "valid": false,
+            "value": {
+              "facts": {
+                "prompt": "draw a lighthouse at dusk",
+                "private": false,
+                "matched_rule": false,
+                "preview": false
+              },
+              "work_type": {
+                "id": "image",
+                "capability": "image.generate",
+                "positive_examples": [
+                  "draw a cat"
+                ]
+              },
+              "candidates": [
+                "m1",
+                "m2",
+                "m3",
+                "m4",
+                "m5",
+                "m6",
+                "m7",
+                "m8",
+                "m9"
+              ]
+            }
+          },
+          {
+            "name": "admit request with a bad work type ID",
+            "valid": false,
+            "value": {
+              "facts": {
+                "prompt": "draw a lighthouse at dusk",
+                "private": false,
+                "matched_rule": false,
+                "preview": false
+              },
+              "work_type": {
+                "id": "Image",
+                "capability": "image.generate"
+              },
+              "candidates": [
+                "ming"
+              ]
+            }
+          },
+          {
+            "name": "admit request with a workspace path in facts",
+            "valid": false,
+            "value": {
+              "facts": {
+                "prompt": "draw a lighthouse at dusk",
+                "private": false,
+                "matched_rule": false,
+                "preview": false,
+                "cwd": "/work/project"
+              },
+              "work_type": {
+                "id": "image",
+                "capability": "image.generate",
+                "positive_examples": [
+                  "draw a cat"
+                ]
+              },
+              "candidates": [
+                "ming"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "method": "admit",
+        "direction": "reply",
+        "type": "AdmitReply",
+        "cases": [
+          {
+            "name": "admit keeps candidates",
+            "valid": true,
+            "value": {
+              "candidates": [
+                "ming"
+              ],
+              "readiness": "ready",
+              "extension": {
+                "size": 1024
+              }
+            }
+          },
+          {
+            "name": "admit preview with unknown readiness",
+            "valid": true,
+            "value": {
+              "candidates": [
+                "ming",
+                "flux3"
+              ],
+              "readiness": "unknown",
+              "extension": {
+                "size": 2048,
+                "worker_readiness": "unknown"
+              }
+            }
+          },
+          {
+            "name": "admit keeps none",
+            "valid": true,
+            "value": {
+              "candidates": []
+            }
+          },
+          {
+            "name": "admit declines the turn",
+            "valid": true,
+            "value": {
+              "candidates": [],
+              "decline_turn": true
+            }
+          },
+          {
+            "name": "admit reply without candidates",
+            "valid": false,
+            "value": {
+              "readiness": "ready",
+              "extension": {
+                "size": 1024
+              }
+            }
+          },
+          {
+            "name": "admit reply with an unknown readiness",
+            "valid": false,
+            "value": {
+              "candidates": [
+                "ming"
+              ],
+              "readiness": "maybe"
+            }
+          },
+          {
+            "name": "admit reply with a bad model ID",
+            "valid": false,
+            "value": {
+              "candidates": [
+                "-ming"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "method": "run",
+        "direction": "request",
+        "type": "RunRequest",
+        "cases": [
+          {
+            "name": "run request",
+            "valid": true,
+            "value": {
+              "request": {
+                "prompt": "draw a lighthouse at dusk",
+                "harness": "claude-code",
+                "cwd": "/work/project",
+                "request_id": "req-1"
+              },
+              "decision": {
+                "capability": "image.generate",
+                "work_type": "image",
+                "selected_candidate": "ming",
+                "chain": [
+                  "ming",
+                  "flux3"
+                ],
+                "reason": "Work type image",
+                "private": false,
+                "extensions": {
+                  "images": {
+                    "size": 1024
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "run request for a private turn",
+            "valid": true,
+            "value": {
+              "request": {
+                "prompt": "draw a lighthouse at dusk",
+                "harness": "claude-code",
+                "cwd": "/work/project"
+              },
+              "decision": {
+                "capability": "image.generate",
+                "work_type": "image",
+                "selected_candidate": "ming",
+                "chain": [
+                  "ming",
+                  "flux3"
+                ],
+                "reason": "Work type image",
+                "private": true,
+                "extensions": {
+                  "images": {
+                    "size": 1024
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "run request without request",
+            "valid": false,
+            "value": {
+              "decision": {
+                "capability": "image.generate",
+                "work_type": "image",
+                "selected_candidate": "ming",
+                "chain": [
+                  "ming",
+                  "flux3"
+                ],
+                "reason": "Work type image",
+                "private": false,
+                "extensions": {
+                  "images": {
+                    "size": 1024
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "run request without decision",
+            "valid": false,
+            "value": {
+              "request": {
+                "prompt": "draw a lighthouse at dusk",
+                "harness": "claude-code",
+                "cwd": "/work/project",
+                "request_id": "req-1"
+              }
+            }
+          },
+          {
+            "name": "run request with a decision missing private",
+            "valid": false,
+            "value": {
+              "request": {
+                "prompt": "draw a lighthouse at dusk",
+                "harness": "claude-code",
+                "cwd": "/work/project",
+                "request_id": "req-1"
+              },
+              "decision": {
+                "capability": "image.generate",
+                "work_type": "image",
+                "selected_candidate": "ming",
+                "chain": [
+                  "ming",
+                  "flux3"
+                ],
+                "reason": "Work type image",
+                "extensions": {
+                  "images": {
+                    "size": 1024
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "run request with a raw body",
+            "valid": false,
+            "value": {
+              "request": {
+                "prompt": "draw a lighthouse at dusk",
+                "harness": "claude-code",
+                "cwd": "/work/project",
+                "request_id": "req-1",
+                "body": "{}"
+              },
+              "decision": {
+                "capability": "image.generate",
+                "work_type": "image",
+                "selected_candidate": "ming",
+                "chain": [
+                  "ming",
+                  "flux3"
+                ],
+                "reason": "Work type image",
+                "private": false,
+                "extensions": {
+                  "images": {
+                    "size": 1024
+                  }
+                }
+              }
+            }
+          },
+          {
+            "name": "run request with a bad decision capability",
+            "valid": false,
+            "value": {
+              "request": {
+                "prompt": "draw a lighthouse at dusk",
+                "harness": "claude-code",
+                "cwd": "/work/project",
+                "request_id": "req-1"
+              },
+              "decision": {
+                "capability": "image",
+                "work_type": "image",
+                "selected_candidate": "ming",
+                "chain": [
+                  "ming",
+                  "flux3"
+                ],
+                "reason": "Work type image",
+                "private": false,
+                "extensions": {
+                  "images": {
+                    "size": 1024
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "method": "run",
+        "direction": "reply",
+        "type": "RunReply",
+        "cases": [
+          {
+            "name": "run queues a local job",
+            "valid": true,
+            "value": {
+              "action": "local",
+              "status": 202,
+              "text": "Local image job j1 (queued). Open the job to see its progress and PNG.\nhttp://127.0.0.1:4141/job.html#job=j1",
+              "job": {
+                "id": "j1",
+                "url": "http://127.0.0.1:4141/job.html#job=j1"
+              },
+              "extension": {
+                "job_id": "j1"
+              }
+            }
+          },
+          {
+            "name": "run blocks on a full queue",
+            "valid": true,
+            "value": {
+              "action": "block",
+              "status": 503,
+              "text": "The local image queue is full. Try again after a job finishes."
+            }
+          },
+          {
+            "name": "run blocks on a conflict",
+            "valid": true,
+            "value": {
+              "action": "block",
+              "status": 409,
+              "text": "This request ID belongs to a different image submission."
+            }
+          },
+          {
+            "name": "run blocks on invalid settings",
+            "valid": true,
+            "value": {
+              "action": "block",
+              "status": 400,
+              "text": "The local image worker cannot accept these image settings."
+            }
+          },
+          {
+            "name": "run answers with local text",
+            "valid": true,
+            "value": {
+              "action": "local",
+              "status": 200,
+              "text": "Hello."
+            }
+          },
+          {
+            "name": "run hands the turn to the provider",
+            "valid": true,
+            "value": {
+              "action": "provider",
+              "status": 200
+            }
+          },
+          {
+            "name": "run reply without action",
+            "valid": false,
+            "value": {
+              "status": 202,
+              "text": "Local image job j1 (queued). Open the job to see its progress and PNG.\nhttp://127.0.0.1:4141/job.html#job=j1",
+              "job": {
+                "id": "j1",
+                "url": "http://127.0.0.1:4141/job.html#job=j1"
+              },
+              "extension": {
+                "job_id": "j1"
+              }
+            }
+          },
+          {
+            "name": "run reply without status",
+            "valid": false,
+            "value": {
+              "action": "local",
+              "text": "Local image job j1 (queued). Open the job to see its progress and PNG.\nhttp://127.0.0.1:4141/job.html#job=j1",
+              "job": {
+                "id": "j1",
+                "url": "http://127.0.0.1:4141/job.html#job=j1"
+              },
+              "extension": {
+                "job_id": "j1"
+              }
+            }
+          },
+          {
+            "name": "run reply with an unknown action",
+            "valid": false,
+            "value": {
+              "action": "augment",
+              "status": 200
+            }
+          },
+          {
+            "name": "run reply with a status below 100",
+            "valid": false,
+            "value": {
+              "action": "local",
+              "status": 99
+            }
+          },
+          {
+            "name": "run reply with a job missing its ID",
+            "valid": false,
+            "value": {
+              "action": "local",
+              "status": 202,
+              "job": {
+                "url": "http://127.0.0.1:4141/"
+              }
+            }
+          },
+          {
+            "name": "run reply with top-level job_id",
+            "valid": false,
+            "value": {
+              "action": "local",
+              "status": 202,
+              "job_id": "j1"
+            }
+          }
+        ]
+      }
+    ],
+    "imageworker.v1": [
+      {
+        "method": "describe",
+        "direction": "request",
+        "type": "DescribeRequest",
+        "cases": [
+          {
+            "name": "worker describe request",
+            "valid": true,
+            "value": {}
+          },
+          {
+            "name": "worker describe request with an unknown field",
+            "valid": false,
+            "value": {
+              "id": "ming"
+            }
+          }
+        ]
+      },
+      {
+        "method": "describe",
+        "direction": "reply",
+        "type": "DescribeReply",
+        "cases": [
+          {
+            "name": "ming worker",
+            "valid": true,
+            "value": {
+              "id": "ming",
+              "protocol": "ming",
+              "wire_model": "ming-lite",
+              "square_sizes": [
+                1024,
+                2048
+              ]
+            }
+          },
+          {
+            "name": "solid colour worker",
+            "valid": true,
+            "value": {
+              "id": "solid-color",
+              "protocol": "solid",
+              "wire_model": "solid",
+              "square_sizes": [
+                64
+              ]
+            }
+          },
+          {
+            "name": "describe reply without id",
+            "valid": false,
+            "value": {
+              "protocol": "ming",
+              "wire_model": "ming-lite",
+              "square_sizes": [
+                1024,
+                2048
+              ]
+            }
+          },
+          {
+            "name": "describe reply without protocol",
+            "valid": false,
+            "value": {
+              "id": "ming",
+              "wire_model": "ming-lite",
+              "square_sizes": [
+                1024,
+                2048
+              ]
+            }
+          },
+          {
+            "name": "describe reply without wire_model",
+            "valid": false,
+            "value": {
+              "id": "ming",
+              "protocol": "ming",
+              "square_sizes": [
+                1024,
+                2048
+              ]
+            }
+          },
+          {
+            "name": "describe reply without square_sizes",
+            "valid": false,
+            "value": {
+              "id": "ming",
+              "protocol": "ming",
+              "wire_model": "ming-lite"
+            }
+          },
+          {
+            "name": "worker describe reply with a size below 64",
+            "valid": false,
+            "value": {
+              "id": "ming",
+              "protocol": "ming",
+              "wire_model": "m",
+              "square_sizes": [
+                32
+              ]
+            }
+          },
+          {
+            "name": "worker describe reply with a fractional size",
+            "valid": false,
+            "value": {
+              "id": "ming",
+              "protocol": "ming",
+              "wire_model": "m",
+              "square_sizes": [
+                1024.5
+              ]
+            }
+          },
+          {
+            "name": "worker describe reply with an empty wire model",
+            "valid": false,
+            "value": {
+              "id": "ming",
+              "protocol": "ming",
+              "wire_model": "",
+              "square_sizes": [
+                1024
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "method": "ready",
+        "direction": "request",
+        "type": "ReadyRequest",
+        "cases": [
+          {
+            "name": "ready request",
+            "valid": true,
+            "value": {}
+          },
+          {
+            "name": "ready request with an unknown field",
+            "valid": false,
+            "value": {
+              "home": "/Users/x"
+            }
+          }
+        ]
+      },
+      {
+        "method": "ready",
+        "direction": "reply",
+        "type": "ReadyReply",
+        "cases": [
+          {
+            "name": "worker ready",
+            "valid": true,
+            "value": {
+              "ready": true
+            }
+          },
+          {
+            "name": "worker not ready",
+            "valid": true,
+            "value": {
+              "ready": false
+            }
+          },
+          {
+            "name": "ready reply without ready",
+            "valid": false,
+            "value": {}
+          },
+          {
+            "name": "ready reply that is not a boolean",
+            "valid": false,
+            "value": {
+              "ready": "yes"
+            }
+          }
+        ]
+      },
+      {
+        "method": "render",
+        "direction": "request",
+        "type": "RenderRequest",
+        "cases": [
+          {
+            "name": "render request",
+            "valid": true,
+            "value": {
+              "prompt": "a lighthouse at dusk",
+              "size": 1024,
+              "seed": 42
+            }
+          },
+          {
+            "name": "render request naming a model and the largest seed",
+            "valid": true,
+            "value": {
+              "prompt": "a red square",
+              "size": 64,
+              "seed": 4294967295,
+              "model": "solid-color"
+            }
+          },
+          {
+            "name": "render request without prompt",
+            "valid": false,
+            "value": {
+              "size": 1024,
+              "seed": 42
+            }
+          },
+          {
+            "name": "render request without size",
+            "valid": false,
+            "value": {
+              "prompt": "a lighthouse at dusk",
+              "seed": 42
+            }
+          },
+          {
+            "name": "render request without seed",
+            "valid": false,
+            "value": {
+              "prompt": "a lighthouse at dusk",
+              "size": 1024
+            }
+          },
+          {
+            "name": "render request with an empty prompt",
+            "valid": false,
+            "value": {
+              "prompt": "",
+              "size": 1024,
+              "seed": 42
+            }
+          },
+          {
+            "name": "render request with a negative seed",
+            "valid": false,
+            "value": {
+              "prompt": "a cat",
+              "size": 1024,
+              "seed": -1
+            }
+          },
+          {
+            "name": "render request with a seed above 32 bits",
+            "valid": false,
+            "value": {
+              "prompt": "a cat",
+              "size": 1024,
+              "seed": 4294967296
+            }
+          },
+          {
+            "name": "render request with a size above 8192",
+            "valid": false,
+            "value": {
+              "prompt": "a cat",
+              "size": 16384,
+              "seed": 1
+            }
+          },
+          {
+            "name": "render request with a prompt over 12288 characters",
+            "valid": false,
+            "value": {
+              "prompt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "size": 1024,
+              "seed": 1
+            }
+          },
+          {
+            "name": "render request with an output path",
+            "valid": false,
+            "value": {
+              "prompt": "a cat",
+              "size": 1024,
+              "seed": 1,
+              "path": "/tmp/out.png"
+            }
+          }
+        ]
+      },
+      {
+        "method": "render",
+        "direction": "reply",
+        "type": "RenderReply",
+        "cases": [
+          {
+            "name": "render returns a PNG",
+            "valid": true,
+            "value": {
+              "png": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg=="
+            }
+          },
+          {
+            "name": "render queue full",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "queue_full",
+                "message": "local image queue is full"
+              }
+            }
+          },
+          {
+            "name": "render conflict",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "conflict",
+                "message": "idempotency key already used for a different image request"
+              }
+            }
+          },
+          {
+            "name": "render invalid size",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "invalid",
+                "message": "invalid image job"
+              }
+            }
+          },
+          {
+            "name": "render unavailable",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "unavailable",
+                "message": "local image worker unavailable"
+              }
+            }
+          },
+          {
+            "name": "render error without a message",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "invalid"
+              }
+            }
+          },
+          {
+            "name": "render reply with an unknown error code",
+            "valid": false,
+            "value": {
+              "error": {
+                "code": "not_found"
+              }
+            }
+          },
+          {
+            "name": "render reply with an error missing its code",
+            "valid": false,
+            "value": {
+              "error": {
+                "message": "local image queue is full"
+              }
+            }
+          },
+          {
+            "name": "render reply with an empty PNG",
+            "valid": false,
+            "value": {
+              "png": ""
+            }
+          }
+        ]
+      }
+    ],
+    "operation.v1": [
+      {
+        "method": "describe",
+        "direction": "request",
+        "type": "DescribeRequest",
+        "cases": [
+          {
+            "name": "operation describe request",
+            "valid": true,
+            "value": {}
+          },
+          {
+            "name": "operation describe request with an unknown field",
+            "valid": false,
+            "value": {
+              "group": "jobs"
+            }
+          }
+        ]
+      },
+      {
+        "method": "describe",
+        "direction": "reply",
+        "type": "DescribeReply",
+        "cases": [
+          {
+            "name": "jobs group",
+            "valid": true,
+            "value": {
+              "group": "jobs",
+              "actions": [
+                "list",
+                "get",
+                "cancel",
+                "retry"
+              ]
+            }
+          },
+          {
+            "name": "describe reply without group",
+            "valid": false,
+            "value": {
+              "actions": [
+                "list",
+                "get",
+                "cancel",
+                "retry"
+              ]
+            }
+          },
+          {
+            "name": "describe reply without actions",
+            "valid": false,
+            "value": {
+              "group": "jobs"
+            }
+          },
+          {
+            "name": "group with an uppercase action",
+            "valid": false,
+            "value": {
+              "group": "jobs",
+              "actions": [
+                "List"
+              ]
+            }
+          },
+          {
+            "name": "group with a dotted name",
+            "valid": false,
+            "value": {
+              "group": "images.jobs",
+              "actions": [
+                "list"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "method": "call",
+        "direction": "request",
+        "type": "CallRequest",
+        "cases": [
+          {
+            "name": "jobs list",
+            "valid": true,
+            "value": {
+              "action": "list",
+              "cwd": "/work/project",
+              "arguments": {
+                "after": "",
+                "limit": 50
+              }
+            }
+          },
+          {
+            "name": "jobs get with no arguments",
+            "valid": true,
+            "value": {
+              "action": "get",
+              "cwd": "/work/project"
+            }
+          },
+          {
+            "name": "call request without action",
+            "valid": false,
+            "value": {
+              "cwd": "/work/project",
+              "arguments": {
+                "after": "",
+                "limit": 50
+              }
+            }
+          },
+          {
+            "name": "call request without cwd",
+            "valid": false,
+            "value": {
+              "action": "list",
+              "arguments": {
+                "after": "",
+                "limit": 50
+              }
+            }
+          },
+          {
+            "name": "call with an empty workspace",
+            "valid": false,
+            "value": {
+              "action": "list",
+              "cwd": ""
+            }
+          },
+          {
+            "name": "call with arguments that are not an object",
+            "valid": false,
+            "value": {
+              "action": "list",
+              "cwd": "/work/project",
+              "arguments": [
+                "j1"
+              ]
+            }
+          },
+          {
+            "name": "call naming a group",
+            "valid": false,
+            "value": {
+              "action": "list",
+              "cwd": "/work/project",
+              "group": "jobs"
+            }
+          }
+        ]
+      },
+      {
+        "method": "call",
+        "direction": "reply",
+        "type": "CallReply",
+        "cases": [
+          {
+            "name": "call result",
+            "valid": true,
+            "value": {
+              "result": {
+                "jobs": [],
+                "next": ""
+              }
+            }
+          },
+          {
+            "name": "call not found",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "not_found",
+                "message": "image job or artifact not found"
+              }
+            }
+          },
+          {
+            "name": "call conflict",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "conflict",
+                "message": "idempotency key already used for a different image request"
+              }
+            }
+          },
+          {
+            "name": "call queue full",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "queue_full",
+                "message": "local image queue is full"
+              }
+            }
+          },
+          {
+            "name": "call unavailable",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "unavailable",
+                "message": "local image worker unavailable"
+              }
+            }
+          },
+          {
+            "name": "call invalid",
+            "valid": true,
+            "value": {
+              "error": {
+                "code": "invalid",
+                "message": "invalid image job"
+              }
+            }
+          },
+          {
+            "name": "call result null",
+            "valid": true,
+            "value": {
+              "result": null
+            }
+          },
+          {
+            "name": "call reply with an unknown error code",
+            "valid": false,
+            "value": {
+              "error": {
+                "code": "forbidden"
+              }
+            }
+          },
+          {
+            "name": "call reply with an error missing its code",
+            "valid": false,
+            "value": {
+              "error": {
+                "message": "image job or artifact not found"
+              }
+            }
+          },
+          {
+            "name": "call reply with a message over 1024 characters",
+            "valid": false,
+            "value": {
+              "error": {
+                "code": "invalid",
+                "message": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "uipanel.v1": [
+      {
+        "method": "describe",
+        "direction": "request",
+        "type": "DescribeRequest",
+        "cases": [
+          {
+            "name": "panel describe request",
+            "valid": true,
+            "value": {}
+          },
+          {
+            "name": "panel describe request with an unknown field",
+            "valid": false,
+            "value": {
+              "id": "jobs"
+            }
+          }
+        ]
+      },
+      {
+        "method": "describe",
+        "direction": "reply",
+        "type": "DescribeReply",
+        "cases": [
+          {
+            "name": "jobs panel with receipts",
+            "valid": true,
+            "value": {
+              "id": "jobs",
+              "title": "Image jobs",
+              "element": "images-jobs",
+              "module": "jobs.js",
+              "assets": [
+                "jobs.js",
+                "jobs.css",
+                "job.html"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "panel without receipts",
+            "valid": true,
+            "value": {
+              "id": "notes",
+              "title": "Notes",
+              "element": "notes-panel",
+              "module": "notes.js",
+              "assets": [
+                "notes.js"
+              ]
+            }
+          },
+          {
+            "name": "describe reply without id",
+            "valid": false,
+            "value": {
+              "title": "Image jobs",
+              "element": "images-jobs",
+              "module": "jobs.js",
+              "assets": [
+                "jobs.js",
+                "jobs.css",
+                "job.html"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "describe reply without title",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "element": "images-jobs",
+              "module": "jobs.js",
+              "assets": [
+                "jobs.js",
+                "jobs.css",
+                "job.html"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "describe reply without element",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "title": "Image jobs",
+              "module": "jobs.js",
+              "assets": [
+                "jobs.js",
+                "jobs.css",
+                "job.html"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "describe reply without module",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "title": "Image jobs",
+              "element": "images-jobs",
+              "assets": [
+                "jobs.js",
+                "jobs.css",
+                "job.html"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "describe reply without assets",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "title": "Image jobs",
+              "element": "images-jobs",
+              "module": "jobs.js",
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "panel with an element name without a hyphen",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "title": "Image jobs",
+              "element": "jobs",
+              "module": "jobs.js",
+              "assets": [
+                "jobs.js",
+                "jobs.css",
+                "job.html"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "panel with an asset in a parent directory",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "title": "Image jobs",
+              "element": "images-jobs",
+              "module": "jobs.js",
+              "assets": [
+                "../secret.js"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "panel with an asset in a subdirectory",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "title": "Image jobs",
+              "element": "images-jobs",
+              "module": "jobs.js",
+              "assets": [
+                "js/jobs.js"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "panel with an empty title",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "title": "",
+              "element": "images-jobs",
+              "module": "jobs.js",
+              "assets": [
+                "jobs.js",
+                "jobs.css",
+                "job.html"
+              ],
+              "receipt_read": true
+            }
+          },
+          {
+            "name": "panel with a title over 80 characters",
+            "valid": false,
+            "value": {
+              "id": "jobs",
+              "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+              "element": "images-jobs",
+              "module": "jobs.js",
+              "assets": [
+                "jobs.js",
+                "jobs.css",
+                "job.html"
+              ],
+              "receipt_read": true
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
