@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -38,6 +39,18 @@ func (s *Server) revision() (string, error) {
 			return "", e
 		}
 		h.Write(b)
+	}
+	// Panel assets count too, so editing a panel reloads the dashboard when
+	// its files come from disk. With no panels the revision is unchanged.
+	for _, p := range s.sortedPanels() {
+		for _, name := range p.Meta.Assets {
+			b, e := fs.ReadFile(p.Assets, string(name))
+			if e != nil {
+				return "", e
+			}
+			fmt.Fprintf(h, "\x00%s/%s\x00%d\x00", p.Plugin, name, len(b))
+			h.Write(b)
+		}
 	}
 	return fmt.Sprintf("%x", h.Sum(nil)[:16]), nil
 }

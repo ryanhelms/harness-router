@@ -1,16 +1,10 @@
 package ui
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/rand"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -18,57 +12,26 @@ import (
 	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 )
 
-type jobReceipt struct {
-	Workspace string `json:"workspace"`
-	ID        string `json:"id"`
-	Expires   int64  `json:"expires"`
-}
-
-func (s *Server) jobCipher() (cipher.AEAD, error) {
-	block, err := aes.NewCipher(s.receiptKey)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
-}
-
 // The hook may be opened in a new browser tab with no dashboard session.
 // Its link can reveal only the one submitted job, including after a restart.
+// The receipt is sealed with the images key from panels.go.
 func (s *Server) JobLink(base, workspace, id string) string {
-	g, err := s.jobCipher()
-	if err != nil || base == "" {
+	if base == "" {
 		return ""
 	}
-	nonce := make([]byte, g.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
+	sealed := sealReceipt(receiptKey(imagesPlugin, s.token()), jobReceipt{workspace, id, time.Now().Add(24 * time.Hour).Unix()})
+	if sealed == "" {
 		return ""
 	}
-	data, err := json.Marshal(jobReceipt{workspace, id, time.Now().Add(24 * time.Hour).Unix()})
-	if err != nil {
-		return ""
-	}
-	sealed := g.Seal(nonce, nonce, data, nil)
-	return base + "/job.html#job=" + url.QueryEscape(id) + "&receipt=" + base64.RawURLEncoding.EncodeToString(sealed)
+	return base + "/job.html#job=" + url.QueryEscape(id) + "&receipt=" + sealed
 }
 
 func (s *Server) receiptWorkspace(token, id string) string {
-	if len(token) > 16384 || token == "" || id == "" {
+	if id == "" {
 		return ""
 	}
-	g, err := s.jobCipher()
-	if err != nil {
-		return ""
-	}
-	data, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil || len(data) < g.NonceSize()+g.Overhead() {
-		return ""
-	}
-	raw, err := g.Open(nil, data[:g.NonceSize()], data[g.NonceSize():], nil)
-	if err != nil {
-		return ""
-	}
-	var receipt jobReceipt
-	if json.Unmarshal(raw, &receipt) != nil || receipt.ID != id || time.Now().Unix() >= receipt.Expires || !filepath.IsAbs(receipt.Workspace) {
+	receipt, ok := openReceipt(receiptKey(imagesPlugin, s.token()), token)
+	if !ok || receipt.ID != id {
 		return ""
 	}
 	return receipt.Workspace

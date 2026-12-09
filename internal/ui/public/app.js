@@ -454,6 +454,81 @@
       }
     }
     startAllTime();
+    startPanels();
+  }
+
+  // ---------- plugin panels ----------
+  // GET /api/plugins lists the panels of enabled plugins. Each gets a section
+  // before Sessions, its module script from /plugins/<id>/ and its custom
+  // element. With no panels the page is left exactly as it is. Titles come
+  // from plugins, so they go in as text only.
+
+  const PANEL_ELEMENT_RE = /^[a-z][a-z0-9]{0,31}-[a-z0-9-]{1,62}$/;
+  const PANEL_ID_RE = /^[a-z][a-z0-9-]{0,62}$/;
+  const PANEL_ASSET_RE = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+  let panelsStarted = false;
+
+  async function startPanels() {
+    if (panelsStarted) return;
+    panelsStarted = true;
+    let list = [];
+    try {
+      const r = await authedFetch('/api/plugins', { cache: 'no-store' });
+      if (!r.ok) return;
+      const data = await r.json();
+      list = data && Array.isArray(data.panels) ? data.panels : [];
+    } catch {
+      return; // panels are optional; the rest of the dashboard carries on
+    }
+    for (const p of list) {
+      try { addPanel(p); } catch { /* one broken panel leaves the others */ }
+    }
+  }
+
+  function addPanel(p) {
+    if (!p || typeof p !== 'object') return;
+    const { plugin, id, title, element } = p;
+    if (typeof plugin !== 'string' || !PANEL_ID_RE.test(plugin) || typeof id !== 'string' || !PANEL_ID_RE.test(id)) return;
+    if (typeof element !== 'string' || !PANEL_ELEMENT_RE.test(element) || typeof title !== 'string' || !title) return;
+    const prefix = '/plugins/' + plugin + '/';
+    const asset = typeof p.module === 'string' && p.module.startsWith(prefix) ? p.module.slice(prefix.length) : '';
+    if (!PANEL_ASSET_RE.test(asset)) return;
+
+    const sectionId = 'plugin-' + plugin + '-' + id;
+    if ($(sectionId)) return;
+    const section = document.createElement('section');
+    section.id = sectionId;
+    section.className = 'block';
+    const heading = document.createElement('h2');
+    heading.id = 'h-' + sectionId;
+    heading.textContent = title;
+    section.setAttribute('aria-labelledby', heading.id);
+    const node = document.createElement(element);
+    section.append(heading, node);
+    const before = $('sessions');
+    if (before && before.parentNode) before.parentNode.insertBefore(section, before);
+    else ($('main') || document.body).append(section);
+
+    const nav = document.querySelector('.section-nav');
+    const sessionsLink = nav && nav.querySelector('a[href="#h-sessions"]');
+    if (nav) {
+      const link = document.createElement('a');
+      link.href = '#' + heading.id;
+      link.textContent = title;
+      nav.insertBefore(link, sessionsLink);
+    }
+
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.src = '/plugins/' + encodeURIComponent(plugin) + '/' + encodeURIComponent(asset);
+    document.head.append(script);
+    // The element gets the tab's authenticated fetch once its class is defined,
+    // so a property set before the upgrade cannot shadow the class.
+    customElements.whenDefined(element).then(() => {
+      if (typeof node.start === 'function') {
+        try { node.start(authedFetch); } catch { /* the panel reports its own failures */ }
+      }
+    });
   }
 
   // ---------- all-time workspace totals (stats get) ----------
