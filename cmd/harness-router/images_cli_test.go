@@ -41,8 +41,21 @@ func TestEnableImagesDisabled(t *testing.T) {
 // worker readiness media reports for the home, and builds no job queue:
 // config_command.go does not import media.
 func TestConfigTryNoMedia(t *testing.T) {
+	// No server: the try uses the admitter the CLI process's init sets.
 	registerFakeImageWorkers(t)
-	srv := newImageServer(t, imageServerOptions{})
+	voter := newFakeVoter(t, 0.99)
+	home := writeVerifiedHome(t, `models:
+  voter: {model: fake-voter, protocol: systemone, url: "`+voter.srv.URL+`", local: true}
+  `+fakeImageID+`: {model: test/fake-image-wire, protocol: fakeimg, local: true}
+decision_models: [voter]
+work_types:
+  - id: `+fakeImageType+`
+    name: Image generation
+    description: Draw an image.
+    capability: image.generate
+    enabled: true
+    candidates: [{model: `+fakeImageID+`}]
+`)
 	cwd, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +71,7 @@ func TestConfigTryNoMedia(t *testing.T) {
 		}
 		defer os.Chdir(prior)
 		var out bytes.Buffer
-		if err := configCommand(context.Background(), srv.Home, []string{"try"}, strings.NewReader(`{"prompt":"Draw a fox reading a book."}`), &out); err != nil {
+		if err := configCommand(context.Background(), home, []string{"try"}, strings.NewReader(`{"prompt":"Draw a fox reading a book."}`), &out); err != nil {
 			t.Fatal(err)
 		}
 		var v map[string]any
