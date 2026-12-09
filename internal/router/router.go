@@ -42,7 +42,8 @@ type Decision struct {
 	SchemaValid       bool        `json:"schema_valid"`
 	Chain             []string    `json:"chain"`
 	// Extensions carries plugin data keyed by namespace. Telemetry sanitizes it
-	// when recorded; private decisions record none.
+	// when recorded; private decisions record only the kernel's allowlist
+	// (ingress privateAllowlist).
 	Extensions map[string]json.RawMessage `json:"extensions,omitempty"`
 }
 
@@ -51,7 +52,7 @@ type Decision struct {
 const imagesNamespace = "images"
 
 // imagesExtension is the part of Extensions["images"] the router reads. The
-// object may hold other keys (Phase 4 adds job_id); reading ignores them.
+// object may hold other keys (ingress adds job_id); reading ignores them.
 type imagesExtension struct {
 	Size            int    `json:"size,omitempty"`
 	WorkerReadiness string `json:"worker_readiness,omitempty"`

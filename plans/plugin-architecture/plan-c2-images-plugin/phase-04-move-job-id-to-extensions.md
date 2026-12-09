@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "move-job-id-to-extensions"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: [3]
