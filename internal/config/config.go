@@ -271,7 +271,17 @@ func (c *Config) ValidateDecisionSelection() error {
 
 type Store struct {
 	atomic.Pointer[Config]
-	mu sync.Mutex // Serialize configuration publication with disk reloads and editor saves.
+	mu      sync.Mutex // Serialize configuration publication with disk reloads and editor saves.
+	backend Backend    // nil stores the policy as home/config.yaml
+}
+
+// Backend returns the store's policy backend. A zero-value Store, as the CLI
+// and adapters build it, uses FileBackend(home).
+func (s *Store) Backend(home string) Backend {
+	if s != nil && s.backend != nil {
+		return s.backend
+	}
+	return FileBackend(home)
 }
 
 // Revision identifies the immutable snapshot serving the current request.

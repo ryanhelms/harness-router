@@ -137,3 +137,24 @@ func TestCharacterizeZeroValueStoreUsesHomeConfig(t *testing.T) {
 		t.Fatal("zero-value store did not publish the saved policy")
 	}
 }
+
+// Added with Store.Backend, so it cannot run on the code before it: the
+// zero-value Store falls back to FileBackend(home) without storing it.
+func TestZeroValueStoreBackendIsFileBackend(t *testing.T) {
+	home := t.TempDir()
+	for _, s := range []*Store{nil, new(Store)} {
+		b, ok := s.Backend(home).(*fileBackend)
+		if !ok || b.home != home {
+			t.Fatalf("zero-value store backend = %#v", s.Backend(home))
+		}
+	}
+	var s Store
+	if b := s.Backend(home); b.(*fileBackend).home != home || s.backend != nil {
+		t.Fatal("Backend stored its fallback")
+	}
+	custom := FileBackend(t.TempDir())
+	s.backend = custom
+	if s.Backend(home) != custom {
+		t.Fatal("store ignored its configured backend")
+	}
+}
