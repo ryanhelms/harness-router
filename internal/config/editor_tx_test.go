@@ -142,6 +142,12 @@ func (b *fakeBackend) Watch(context.Context, ...Key) (<-chan Key, error) {
 
 func (b *fakeBackend) Capabilities() Caps { return Caps{Writable: true} }
 
+func (b *fakeBackend) Raw() []byte {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return bytes.Clone(b.raw)
+}
+
 func (b *fakeBackend) counts() (begins, reads, commits, writes int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -196,7 +202,7 @@ func verifiedStore(t *testing.T) (*Store, string, []byte) {
 }
 
 // txEditors are the editors that read and commit through Store.Backend.
-var txEditors = []string{"SaveRouting", "SaveRuleEdits"}
+var txEditors = []string{"SaveRouting", "SaveRuleEdits", "SaveWorkTypesFor"}
 
 // A backend that always loses the race turns every save into a conflict that
 // publishes nothing and leaves the receipt, the local file and the policy alone.
@@ -273,6 +279,14 @@ func editorReads(s *Store, home, expected string) map[string]func() (string, err
 			_, err := s.PreviewRoutingFor(home, "", routing)
 			return expected, err
 		},
+		"WorkTypesFor": func() (string, error) {
+			v, err := s.WorkTypesFor(home, "")
+			return v.Revision, err
+		},
+		"WorkTypePolicy": func() (string, error) {
+			_, err := s.WorkTypePolicy(home, "", expected)
+			return expected, err
+		},
 		"RulesView": func() (string, error) {
 			v, err := s.RulesView(home, "global", home)
 			return v.Revision, err
@@ -328,5 +342,61 @@ func TestEditorReadsOnFreshInstall(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(home, "config.yaml")); !os.IsNotExist(err) {
 		t.Fatalf("a read created the policy: %v", err)
+	}
+}
+
+// editorChanges runs each converted editor with a draft that changes the
+// policy, and returns the revision the editor reports.
+func editorChanges(t *testing.T, s *Store, home, expected string) map[string]func() (string, error) {
+	t.Helper()
+	tiers := map[string][]string{"default": {"local", "remote"}, "coding": {"local"}, "private": {"local"}}
+	return map[string]func() (string, error){
+		"SaveRouting": func() (string, error) {
+			r, err := s.SaveRouting(home, expected, RoutingSettings{Rules: []Rule{}, Tiers: tiers})
+			return r.Revision, err
+		},
+		"SaveRuleEdits": func() (string, error) {
+			rule := Rule{Name: "Backend rule", Enabled: true, Keywords: []string{"backend"}, Target: "default"}
+			v, err := s.SaveRuleEdits(home, "global", home, expected, []Rule{rule}, false)
+			return v.Revision, err
+		},
+		"SaveWorkTypesFor": func() (string, error) {
+			v, err := s.SaveWorkTypesFor(home, "", expected, []WorkType{textWork("backend")})
+			return v.Revision, err
+		},
+	}
+}
+
+// A changed draft commits once through the backend's Tx and publishes what
+// it committed; the local config.yaml is not written.
+func TestEditorsCommitThroughBackend(t *testing.T) {
+	for name := range editorChanges(t, nil, "", "") {
+		t.Run(name, func(t *testing.T) {
+			s, home, raw := verifiedStore(t)
+			b := &fakeBackend{raw: raw}
+			s.backend = b
+			proof, err := os.ReadFile(filepath.Join(home, SetupFile))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := editorChanges(t, s, home, revision(raw))[name]()
+			if err != nil {
+				t.Fatal(err)
+			}
+			begins, _, commits, writes := b.counts()
+			if begins != 1 || commits != 1 || writes != 0 {
+				t.Fatalf("save: %d Begin, %d Commit, %d Write; want 1, 1, 0", begins, commits, writes)
+			}
+			committed := b.Raw()
+			if bytes.Equal(committed, raw) || got != revision(committed) || s.Load().Revision() != revision(committed) {
+				t.Fatal("the editor did not publish the policy it committed")
+			}
+			if c, err := os.ReadFile(filepath.Join(home, "config.yaml")); err != nil || !bytes.Equal(c, raw) {
+				t.Fatal("a save through the backend wrote config.yaml", err)
+			}
+			if p, err := os.ReadFile(filepath.Join(home, SetupFile)); err != nil || !bytes.Equal(p, proof) {
+				t.Fatal("a policy edit changed the setup receipt", err)
+			}
+		})
 	}
 }
