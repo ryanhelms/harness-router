@@ -273,6 +273,14 @@ func editorReads(s *Store, home, expected string) map[string]func() (string, err
 			_, err := s.PreviewRoutingFor(home, "", routing)
 			return expected, err
 		},
+		"RulesView": func() (string, error) {
+			v, err := s.RulesView(home, "global", home)
+			return v.Revision, err
+		},
+		"PreviewRuleEdits": func() (string, error) {
+			v, _, err := s.PreviewRuleEdits(home, "global", home, expected, []Rule{})
+			return v.Revision, err
+		},
 	}
 }
 
@@ -292,5 +300,33 @@ func TestEditorReadsUseBackend(t *testing.T) {
 				t.Fatalf("read used the backend %d Read, %d Begin, %d Commit, %d Write", reads, begins, commits, writes)
 			}
 		})
+	}
+}
+
+// The backend's not-found error keeps today's fresh-install answers.
+func TestEditorReadsOnFreshInstall(t *testing.T) {
+	home := t.TempDir()
+	s := new(Store)
+	if _, err := s.RoutingFor(home, ""); !os.IsNotExist(err) {
+		t.Fatalf("RoutingFor on a fresh install = %v, want not-exist", err)
+	}
+	if _, err := s.WorkTypesFor(home, ""); !os.IsNotExist(err) {
+		t.Fatalf("WorkTypesFor on a fresh install = %v, want not-exist", err)
+	}
+	if v, err := s.RulesView(home, "global", home); err != nil || v.Revision != UnconfiguredRevision {
+		t.Fatalf("RulesView on a fresh install = %+v, %v", v, err)
+	}
+	if _, _, err := s.PreviewRuleEdits(home, "global", home, UnconfiguredRevision, []Rule{}); !errors.Is(err, ErrSetupRequired) {
+		t.Fatalf("PreviewRuleEdits on a fresh install = %v, want ErrSetupRequired", err)
+	}
+	if v, err := s.DecisionPolicyView(home); err != nil || v.Revision != UnconfiguredRevision {
+		t.Fatalf("DecisionPolicyView on a fresh install = %+v, %v", v, err)
+	}
+	p := DecisionPolicy{Models: []string{"voter"}, Definitions: map[string]Model{"voter": {URL: "http://127.0.0.1:11434", Model: "tev1:4b", Local: true, Protocol: "systemone"}}, MinConfidence: .5, TimeoutMS: 1000}
+	if c, err := s.PreviewDecisionPolicy(home, UnconfiguredRevision, p); err != nil || len(c.Decision) != 1 {
+		t.Fatalf("PreviewDecisionPolicy on a fresh install = %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(home, "config.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("a read created the policy: %v", err)
 	}
 }
