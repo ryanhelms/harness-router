@@ -245,8 +245,9 @@ func checkPortablePattern(p string) error {
 			return fmt.Errorf("non-ASCII or control byte")
 		case c == '\\':
 			// Only an escaped punctuation literal; no shorthand classes,
-			// backreferences or code-point escapes.
-			if i+1 >= len(p) || !strings.ContainsRune(`.-[]{}()^$\/*+?|`, rune(p[i+1])) {
+			// backreferences or code-point escapes. \- is allowed only in a
+			// class: ECMA-262 refuses it elsewhere in unicode mode.
+			if i+1 >= len(p) || !strings.ContainsRune(`.[]{}()^$\/*+?|`, rune(p[i+1])) && !(inClass && p[i+1] == '-') {
 				return fmt.Errorf("escape is not a punctuation literal")
 			}
 			i++
@@ -279,12 +280,12 @@ func checkPortablePattern(p string) error {
 }
 
 func TestSDKSchemaPortablePatternCheck(t *testing.T) {
-	for _, ok := range []string{`^[a-z][a-z0-9-]{0,62}$`, `^[a-z0-9._-]{1,128}$`, `^[0-9]{1,5}\.[0-9]{1,5}$`} {
+	for _, ok := range []string{`^[a-z][a-z0-9-]{0,62}$`, `^[a-z0-9._-]{1,128}$`, `^[0-9]{1,5}\.[0-9]{1,5}$`, `^[a\-z]{1,2}$`} {
 		if err := checkPortablePattern(ok); err != nil {
 			t.Errorf("%s: %v", ok, err)
 		}
 	}
-	for _, bad := range []string{`[a-z]`, `^a(b)$`, `^a|b$`, `^.{1,3}$`, `^a*$`, `^\d{1,3}$`, `^a{1,}$`, `^a{1,2000}$`, `^a$b$`, `^(?=a)$`, `^[\w]{1,3}$`, `^a\1$`} {
+	for _, bad := range []string{`[a-z]`, `^a(b)$`, `^a|b$`, `^.{1,3}$`, `^a*$`, `^\d{1,3}$`, `^a{1,}$`, `^a{1,2000}$`, `^a$b$`, `^(?=a)$`, `^[\w]{1,3}$`, `^a\1$`, `^a\-b$`} {
 		if checkPortablePattern(bad) == nil {
 			t.Errorf("%s: accepted", bad)
 		}
