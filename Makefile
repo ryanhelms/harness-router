@@ -6,8 +6,12 @@ export GOWORK := off
 build:
 	CGO_ENABLED=0 $(GO) build -mod=readonly -trimpath -buildvcs=false -ldflags="-s -w" -o bin/harness-router ./cmd/harness-router
 
+CODEGEN_FLAGS := -schema sdk/schema -conformance sdk/conformance -out sdk/go
+
 test:
+	$(GO) run -mod=readonly ./sdk/tools/codegen $(CODEGEN_FLAGS) -check
 	$(GO) test -mod=readonly -race ./...
+	cd sdk/go && $(GO) test -mod=readonly -race ./...
 
 bench:
 	$(GO) test -mod=readonly -bench=. ./...

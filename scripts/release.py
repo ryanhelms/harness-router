@@ -46,7 +46,7 @@ def install(src, dest):
 def source_stamp():
     """Identify the actual build inputs, including worktree edits and embedded assets."""
     summation = hashlib.sha256()
-    for base in ("adapters", "assets", "cmd", "internal", "references", "scripts", "skills"):
+    for base in ("adapters", "assets", "cmd", "internal", "references", "scripts", "sdk", "skills"):
         for entry in sorted((ROOT / base).rglob("*")):
             if not entry.is_file() or "__pycache__" in entry.parts or entry.suffix == ".pyc":
                 continue
