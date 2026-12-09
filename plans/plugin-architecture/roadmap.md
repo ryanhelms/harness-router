@@ -14,16 +14,17 @@ Harness Router runs as a locked kernel with internal, private and third-party pl
 |---|---|---|---|---|
 | [A. Move the repository](plan-a-move-repository/plan.md) | 0 | `ryanhelms/harness-router` with CI and releases; thin marketplace wrapper | shipped (v0.2.0) | - |
 | [B. Open the kernel seams](plan-b-kernel-seams/plan.md) | 1–3 | Decision extensions, capability registry, `config.Backend` and `Tx`, slot registry, broker | planned | A |
-| C. Ship the SDK and the first private plugin | 3 (built-ins), 4–5 | Built-ins registered as slots; `sdk/` schema, codegen, Go runtime, `testkit`, import-boundary test; `images` extracted with `images.worker`, `Host.State()`, UI panel | outline | B |
+| [C1. Register built-ins and ship the Go SDK](plan-c1-kernel-and-sdk/plan.md) | 3 (built-ins), 4 | Loader, `kernel.generate` and `kernel.config.backend` as slots; `sdk/` schema, codegen, Go runtime, `testkit`, example, kernel host with `Host.State()` | planned | B |
+| [C2. Extract images as the first private plugin](plan-c2-images-plugin/plan.md) | 5 | `images` with `images.worker`, panel, `jobs` operation; import-boundary test; `sdk/go/v0.1.0` tag | planned | C1 |
 | D. Open the third-party host | 6–7 | Shadow mode, evaluation sets, process host with sandbox-enforced locality, limits, revocation; TypeScript and Python SDKs; public repository | outline | C |
 | E. Complete the plugin surface | 8 | `native-sessions`, `tier-first-gateway`, adapter extraction, config layers and remote stores, `kernel.rules.matcher`, `kernel.state`, sinks, native-turn v2 | outline; split into several plans when reached | D |
 
 ## Dependency graph
 
 ```
-A ──► B ──► C ──► D ──► E
+A ──► B ──► C1 ──► C2 ──► D ──► E
             │           ▲
-            └───────────┘  (E's private extractions can start after C; its third-party-facing parts need D)
+            └───────────┘  (E's private extractions can start after C2; its third-party-facing parts need D)
 ```
 
 ## Why this order
@@ -33,10 +34,11 @@ A ──► B ──► C ──► D ──► E
 - **C before D.** Third-party plugins must reuse contracts already proven by internal and private plugins.
 - **Shadow mode (D) before any non-internal plugin reaches the hot path.** The design makes this a requirement.
 
-## Outline: Plan C entry and exit
+## Outline: Plan C (C1 and C2) entry and exit
 
-- Entry: B shipped; slot registry and broker benchmarks within budget.
-- Exit: `images` runs as a private plugin; disabling it leaves provider-first routing working; `sdk/go` tagged `sdk/go/v0.1.0`; conformance suite runs against one example plugin.
+- C1 entry: B shipped (Phase 6 still open on 2026-12-09); slot registry and broker benchmarks within budget. C1 exit: built-ins in slots; conformance suite runs against one example plugin.
+- C2 exit: `images` runs as a private plugin; disabling it leaves provider-first routing working; `sdk/go` tagged `sdk/go/v0.1.0`.
+- Parallel: C2 Phases 1, 2 and 5 need nothing from C1 and can run alongside it.
 
 ## Outline: Plan D entry and exit
 
