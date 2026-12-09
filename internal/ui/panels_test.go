@@ -233,6 +233,34 @@ func TestPanelAPIRequiresSessionAndHidesCredentials(t *testing.T) {
 		t.Fatalf("handler changed protected headers: %v", w.Header())
 	}
 
+	for name, h := range map[string]http.HandlerFunc{
+		"no write": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", "default-src *")
+			w.Header().Set("Set-Cookie", "stolen=1")
+		},
+		"flush first": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Security-Policy", "default-src *")
+			w.Header().Set("X-Content-Type-Options", "")
+			w.Header().Set("Set-Cookie", "stolen=1")
+			http.NewResponseController(w).Flush()
+			w.Write([]byte("x"))
+		},
+	} {
+		g := New(nil, nil)
+		if err := g.RegisterPanels(testPanel("demo", false, h)); err != nil {
+			t.Fatal(err)
+		}
+		r := httptest.NewRequest(http.MethodGet, "/api/plugins/demo/x", nil)
+		withSession(t, g, r, workspace)
+		w := serve(g, r)
+		if !w.Flushed && name == "flush first" {
+			t.Fatal(name, "did not flush")
+		}
+		if w.Code != 200 || w.Header().Get("Content-Security-Policy") != routing.Header().Get("Content-Security-Policy") || len(w.Header().Values("Set-Cookie")) != 0 || w.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Fatalf("%s: handler changed protected headers: %d %v", name, w.Code, w.Header())
+		}
+	}
+
 	post := func(origin string) int {
 		r := httptest.NewRequest(http.MethodPost, "/api/plugins/demo/items", strings.NewReader("{}"))
 		withSession(t, s, r, workspace)

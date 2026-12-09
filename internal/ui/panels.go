@@ -89,7 +89,9 @@ func (s *Server) RegisterPanels(panels ...Panel) error {
 	byPlugin := make(map[string]*Panel, len(panels))
 	elements := make(map[string]bool, len(panels))
 	for i := range panels {
-		p := &panels[i]
+		p := new(Panel)
+		*p = panels[i]
+		p.Meta.Assets = slices.Clone(p.Meta.Assets)
 		if err := checkPanel(p); err != nil {
 			return fmt.Errorf("ui: panel of plugin %q: %w", p.Plugin, err)
 		}
@@ -259,7 +261,12 @@ func (s *Server) servePanelAPI(w http.ResponseWriter, r *http.Request) {
 		fwd.Header.Set(PanelResourceHeader, resource)
 	}
 	fwd.URL.Path, fwd.URL.RawPath, fwd.RequestURI = sub, "", ""
-	p.Handler.ServeHTTP(&panelWriter{ResponseWriter: w, protected: protectedHeaders(w.Header())}, fwd)
+	pw := &panelWriter{ResponseWriter: w, protected: protectedHeaders(w.Header())}
+	p.Handler.ServeHTTP(pw, fwd)
+	if !pw.wrote {
+		// A handler that returns without writing still gets the protected headers.
+		pw.WriteHeader(http.StatusOK)
+	}
 }
 
 func protectedHeaders(h http.Header) http.Header {
@@ -295,6 +302,15 @@ func (w *panelWriter) Write(b []byte) (int, error) {
 		w.WriteHeader(http.StatusOK)
 	}
 	return w.ResponseWriter.Write(b)
+}
+
+// Flush writes the protected headers first; ResponseController finds this
+// method before it would unwrap past the guard.
+func (w *panelWriter) Flush() {
+	if !w.wrote {
+		w.WriteHeader(http.StatusOK)
+	}
+	_ = http.NewResponseController(w.ResponseWriter).Flush()
 }
 
 func (w *panelWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
