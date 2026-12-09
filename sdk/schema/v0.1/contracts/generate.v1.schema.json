@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:contracts/generate.v1",
+  "description": "generate.v1: a generator for one capability, contributed to kernel.generate. Each method is a pair of $defs, <Method>Request and <Method>Reply. describe says what the generator serves; admit decides which work-type candidates a turn may use; run executes a routed decision. Calls that carry the prompt carry the prompt label, and calls about a private turn carry the private label.",
+  "$defs": {
+    "Capability": {
+      "description": "A capability, such as text.generate or image.generate.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}[.][a-z][a-z0-9-]{0,31}$"
+    },
+    "ModelID": {
+      "description": "A model ID from the policy's model catalog.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/@:-]{0,255}$"
+    },
+    "Model": {
+      "description": "A model the generator serves.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/ModelID" },
+        "protocol": {
+          "description": "The model's protocol in the catalog, such as ming or flux3.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "wire_model": {
+          "description": "The model name the generator sends to its backend.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": ["id", "protocol", "wire_model"],
+      "additionalProperties": false
+    },
+    "VoterHint": {
+      "description": "Text the kernel adds to the decision voter's prompt for a work type with this capability: when to answer yes and when to answer no.",
+      "type": "object",
+      "properties": {
+        "yes": { "type": "string", "maxLength": 512 },
+        "no": { "type": "string", "maxLength": 512 }
+      },
+      "required": ["yes", "no"],
+      "additionalProperties": false
+    },
+    "DescribeRequest": {
+      "description": "describe takes no parameters.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "DescribeReply": {
+      "description": "What the generator serves. The loader checks models against the catalog at startup.",
+      "type": "object",
+      "properties": {
+        "capability": { "$ref": "#/$defs/Capability" },
+        "models": {
+          "description": "The models the generator serves. Empty when it serves any configured model of its capability.",
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/Model" }
+        },
+        "voter_hint": { "$ref": "#/$defs/VoterHint" },
+        "gateway_refusal": {
+          "description": "The text the gateway answers with HTTP 409 for a local decision with this capability, or empty when the gateway can execute it.",
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "required": ["capability", "models"],
+      "additionalProperties": false
+    },
+    "PromptFacts": {
+      "description": "What admit knows about the turn. It is not data Request: it carries no workspace path.",
+      "type": "object",
+      "properties": {
+        "prompt": {
+          "description": "The turn's prompt text. The call carries the prompt label.",
+          "type": "string"
+        },
+        "private": {
+          "description": "The turn is private. The call carries the private label.",
+          "type": "boolean"
+        },
+        "matched_rule": {
+          "description": "A routing rule matched the turn before work-type routing.",
+          "type": "boolean"
+        },
+        "preview": {
+          "description": "The turn is a preview, such as the rules preview or a test route. Nothing runs, and readiness may be unknown.",
+          "type": "boolean"
+        }
+      },
+      "required": ["prompt", "private", "matched_rule", "preview"],
+      "additionalProperties": false
+    },
+    "WorkType": {
+      "description": "The enabled work type admit decides for.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+        },
+        "capability": { "$ref": "#/$defs/Capability" },
+        "positive_examples": {
+          "description": "Prompts the user gave as examples of this work type.",
+          "type": "array",
+          "maxItems": 8,
+          "items": { "type": "string", "maxLength": 512 }
+        }
+      },
+      "required": ["id", "capability"],
+      "additionalProperties": false
+    },
+    "AdmitRequest": {
+      "description": "The turn, one work type and its candidates. The kernel has already dropped candidates that are not local or have another capability.",
+      "type": "object",
+      "properties": {
+        "facts": { "$ref": "#/$defs/PromptFacts" },
+        "work_type": { "$ref": "#/$defs/WorkType" },
+        "candidates": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/ModelID" }
+        }
+      },
+      "required": ["facts", "work_type", "candidates"],
+      "additionalProperties": false
+    },
+    "Readiness": {
+      "description": "Whether the kept candidates can run now. unknown: a preview that did not check.",
+      "type": "string",
+      "enum": ["ready", "unknown"]
+    },
+    "AdmitReply": {
+      "description": "The candidates the turn may use, in order. None kept: the work type is not eligible for this turn.",
+      "type": "object",
+      "properties": {
+        "candidates": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/ModelID" }
+        },
+        "readiness": { "$ref": "#/$defs/Readiness" },
+        "decline_turn": {
+          "description": "The turn must not route by work type at all, such as a prompt that is too long or asks for a size no worker supports. The kernel keeps the decision it had.",
+          "type": "boolean"
+        },
+        "extension": {
+          "$ref": "urn:harness-router:schema:0.1:common#/$defs/JSONValue",
+          "description": "This generator's entry for the decision's extensions, such as the image size. The kernel stores it under the plugin's ID."
+        }
+      },
+      "required": ["candidates"],
+      "additionalProperties": false
+    },
+    "RunRequest": {
+      "description": "A routed turn to execute.",
+      "type": "object",
+      "properties": {
+        "request": { "$ref": "urn:harness-router:schema:0.1:data#/$defs/Request" },
+        "decision": { "$ref": "urn:harness-router:schema:0.1:data#/$defs/Decision" }
+      },
+      "required": ["request", "decision"],
+      "additionalProperties": false
+    },
+    "Action": {
+      "description": "What the harness does with the turn. provider: send it to the harness's own provider. local: show text as the answer. block: stop the turn and show text.",
+      "type": "string",
+      "enum": ["provider", "local", "block"]
+    },
+    "Job": {
+      "description": "A job the turn started.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "url": {
+          "description": "A link to the job, or empty.",
+          "type": "string",
+          "maxLength": 4096
+        }
+      },
+      "required": ["id"],
+      "additionalProperties": false
+    },
+    "RunReply": {
+      "description": "The result of a run. The kernel maps it one-to-one to native result v1: action, text, job_id (job.id) and job_url (job.url).",
+      "type": "object",
+      "properties": {
+        "action": { "$ref": "#/$defs/Action" },
+        "text": { "type": "string" },
+        "status": {
+          "description": "The outcome as an HTTP status code for the event, such as 202 for a queued job or 503 when the worker could not accept it.",
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 599
+        },
+        "job": { "$ref": "#/$defs/Job" },
+        "extension": {
+          "$ref": "urn:harness-router:schema:0.1:common#/$defs/JSONValue",
+          "description": "This generator's entry for the event's extensions, such as the job ID. The kernel stores it under the plugin's ID."
+        }
+      },
+      "required": ["action", "status"],
+      "additionalProperties": false
+    }
+  }
+}

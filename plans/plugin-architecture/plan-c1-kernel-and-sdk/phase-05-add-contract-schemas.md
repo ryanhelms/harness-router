@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "add-contract-schemas"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [3]
@@ -13,8 +13,8 @@ depends_on: [3]
 Define the four public contracts C1 and C2 use. Each contract is a set of methods with a request and a reply schema. Add language-neutral vectors with valid and invalid cases.
 
 ## Tests (write first)
-- [ ] Phase 3's schema tests cover the new files, including `$ref` resolution.
-- [ ] `TestSDKVectors`: every vector names a contract and method, and each case has `value` and `valid`. Every contract has at least one invalid case per required field.
+- [x] Phase 3's schema tests cover the new files, including `$ref` resolution.
+- [x] `TestSDKVectors`: every vector names a contract and method, and each case has `value` and `valid`. Every contract has at least one invalid case per required field.
 
 ## Files
 - **Create:** `sdk/schema/v0.1/contracts/generate.v1.schema.json`
@@ -32,7 +32,7 @@ Define the four public contracts C1 and C2 use. Each contract is a set of method
 3. Write the vectors, including the `render` error codes (`queue_full`, `conflict`, `invalid`, `unavailable`).
 
 ## Success Criteria
-- [ ] Schema tests pass; vectors cover every method.
+- [x] Schema tests pass; vectors cover every method.
 
 ## Verify
 `cd ~/GitHub/ryanhelms/harness-router && out=$(GOWORK=off go test -mod=readonly -count=1 -v -run '^TestSDK' ./packaging) && grep -q -- '--- PASS: TestSDKVectors' <<<"$out" && make test`

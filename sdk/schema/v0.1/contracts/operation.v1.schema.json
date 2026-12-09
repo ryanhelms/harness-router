@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:contracts/operation.v1",
+  "description": "operation.v1: one operation group, such as jobs, contributed to kernel.operation. Each method is a pair of $defs, <Method>Request and <Method>Reply. The CLI, MCP and /v1/operations reach it through the kernel. A call carries the workspace-path label.",
+  "$defs": {
+    "Name": {
+      "description": "A group or action name.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+    },
+    "DescribeRequest": {
+      "description": "describe takes no parameters.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "DescribeReply": {
+      "description": "The group and its actions. The loader refuses a second contribution to a group.",
+      "type": "object",
+      "properties": {
+        "group": { "$ref": "#/$defs/Name" },
+        "actions": {
+          "type": "array",
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/Name" }
+        }
+      },
+      "required": ["group", "actions"],
+      "additionalProperties": false
+    },
+    "CallRequest": {
+      "description": "One action of the group.",
+      "type": "object",
+      "properties": {
+        "action": { "$ref": "#/$defs/Name" },
+        "arguments": {
+          "description": "The action's arguments. The contribution decodes and checks them.",
+          "type": "object"
+        },
+        "cwd": {
+          "description": "The workspace the call acts in.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        }
+      },
+      "required": ["action", "cwd"],
+      "additionalProperties": false
+    },
+    "ErrorCode": {
+      "description": "Why a call failed. The kernel maps each code to an HTTP status: not_found 404, conflict 409, queue_full 429, unavailable 503, invalid 400.",
+      "type": "string",
+      "enum": ["not_found", "conflict", "queue_full", "unavailable", "invalid"]
+    },
+    "Error": {
+      "type": "object",
+      "properties": {
+        "code": { "$ref": "#/$defs/ErrorCode" },
+        "message": {
+          "description": "The text the caller shows, such as image job or artifact not found.",
+          "type": "string",
+          "maxLength": 1024
+        }
+      },
+      "required": ["code"],
+      "additionalProperties": false
+    },
+    "CallReply": {
+      "description": "Exactly one of result and error.",
+      "type": "object",
+      "properties": {
+        "result": {
+          "$ref": "urn:harness-router:schema:0.1:common#/$defs/JSONValue",
+          "description": "The action's result, which the kernel writes as the response body."
+        },
+        "error": { "$ref": "#/$defs/Error" }
+      },
+      "additionalProperties": false
+    }
+  }
+}
