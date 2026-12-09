@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -246,5 +247,26 @@ func TestImagesDescriptorsMatchKernelCatalog(t *testing.T) {
 		if c, ok := config.DescribeImage(w.ID); !ok || !reflect.DeepEqual(*c, imageDescription(w)) {
 			t.Fatalf("%s: catalog worker %v %+v, images worker %+v", w.ID, ok, c, w)
 		}
+	}
+}
+
+// The native hook accepts harness names up to 96 characters, and the
+// images plugin queues jobs for all of them; a 97-character name is an
+// invalid turn, as before the plugin.
+func TestNativeImageHarnessLength(t *testing.T) {
+	s := newImageServer(t, imageServerOptions{})
+	turn := func(harness string) (int, map[string]any) {
+		status, raw := s.do(t, http.MethodPost, "/_router/native-turn", s.bearer(), map[string]any{
+			"schema_version": 1, "harness": harness, "cwd": s.Workspace, "prompt": "Draw a blue fox.", "request_id": "harness-length",
+		})
+		return status, decodeObject(t, raw)
+	}
+	status, out := turn(strings.Repeat("h", 96))
+	if id, _ := out["job_id"].(string); status != 200 || out["action"] != "local" || id == "" {
+		t.Fatalf("96-character harness: HTTP %d %v", status, out)
+	}
+	status, out = turn(strings.Repeat("h", 97))
+	if errObj, _ := out["error"].(map[string]any); status != 400 || errObj["message"] != "Invalid native turn" {
+		t.Fatalf("97-character harness: HTTP %d %v", status, out)
 	}
 }

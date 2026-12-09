@@ -19,7 +19,7 @@
           "description": "The harness that sent the turn, such as claude-code or codex.",
           "type": "string",
           "minLength": 1,
-          "maxLength": 64
+          "maxLength": 96
         },
         "cwd": {
           "description": "The turn's working directory: the workspace itself. Calls that carry it carry the workspace-path label.",
