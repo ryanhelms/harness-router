@@ -287,10 +287,12 @@ func TestClients(t *testing.T) {
 	if err != nil || len(replies) != 1 || replies[0].Value != "b" {
 		t.Fatalf("a.Call = %+v, %v", replies, err)
 	}
-	if b, _ := l.Client("b"); b != nil {
-		if _, err := b.Call(context.Background(), "a.s", nil, nil); !errors.Is(err, broker.ErrCaller) {
-			t.Fatalf("b.Call(a.s) = %v; want ErrCaller", err)
-		}
+	b, ok := l.Client("b")
+	if !ok {
+		t.Fatal("b has no client")
+	}
+	if _, err := b.Call(context.Background(), "a.s", nil, nil); !errors.Is(err, broker.ErrCaller) {
+		t.Fatalf("b.Call(a.s) = %v; want ErrCaller", err)
 	}
 	if k, ok := l.Client(slots.Kernel); !ok || k.Plugin() != slots.Kernel {
 		t.Fatalf("Client(kernel) = %v, %v", k, ok)
