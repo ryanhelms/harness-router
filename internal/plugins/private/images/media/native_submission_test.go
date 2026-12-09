@@ -24,7 +24,7 @@ import (
 
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/ingress"
-	"github.com/ryanhelms/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"gopkg.in/yaml.v3"
 )
@@ -99,7 +99,9 @@ func nativeImageReceipt(t *testing.T, modelID string, failRender bool) {
 	api := ingress.New(policy, home, "scoped-bearer", log)
 	api.Media.Close()
 	api.Media = queue
-	api.Engine.Available = queue.Available
+	api.Engine.Available = func(id string, m config.Model) bool {
+		return m.Capability() != config.ImageGeneration || queue.ReadyFor(id)
+	}
 	api.UI.WithExecution(api.Engine, queue, api.Token)
 	defer api.Close()
 	defer finish()

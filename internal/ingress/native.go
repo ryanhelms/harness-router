@@ -24,7 +24,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
 	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
-	"github.com/ryanhelms/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 )
 

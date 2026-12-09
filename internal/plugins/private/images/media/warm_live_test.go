@@ -5,11 +5,10 @@ package media
 import (
 	"image/png"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/ryanhelms/harness-router/internal/config"
 )
 
 // Run opt-in against already installed snapshots. Job metadata and generated
@@ -19,10 +18,10 @@ func TestWarmImageSamples(t *testing.T) {
 	if os.Getenv("HARNESS_ROUTER_WARM_IMAGE_LIVE") != "1" {
 		t.Skip("set HARNESS_ROUTER_WARM_IMAGE_LIVE=1 on an equipped Mac")
 	}
-	home := config.Home()
+	home := routerHome()
 	installed := New(home)
 	defer installed.Close()
-	const id = config.Flux3ModelID
+	const id = Flux3ModelID
 	if !installed.ReadyFor(id) {
 		t.Fatal("FLUX 3 Klein is absent from the selected router home")
 	}
@@ -70,4 +69,14 @@ func TestWarmImageSamples(t *testing.T) {
 	}
 	slices.Sort(elapsed)
 	t.Logf("five renders, one process, median end-to-end %.3fs", elapsed[2].Seconds())
+}
+
+// routerHome is the router home the kernel would select: HARNESS_ROUTER_HOME,
+// or ~/.harness-router.
+func routerHome() string {
+	if v := os.Getenv("HARNESS_ROUTER_HOME"); v != "" {
+		return v
+	}
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, ".harness-router")
 }

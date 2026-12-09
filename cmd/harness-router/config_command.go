@@ -13,7 +13,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ir"
-	"github.com/ryanhelms/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 )
 
@@ -229,7 +229,9 @@ func tryConfigPrompt(ctx context.Context, home string, cfg *config.Config, cwd s
 	engine := router.New(client)
 	worker := media.New(home)
 	defer worker.Close()
-	engine.Available = worker.Available
+	engine.Available = func(id string, m config.Model) bool {
+		return m.Capability() != config.ImageGeneration || worker.ReadyFor(id)
+	}
 	d := engine.Route(ctx, cfg, turn)
 	matched := ""
 	for _, rule := range cfg.Rules {

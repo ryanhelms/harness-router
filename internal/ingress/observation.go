@@ -6,8 +6,8 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/ryanhelms/harness-router/internal/media"
 	"github.com/ryanhelms/harness-router/internal/operation"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 

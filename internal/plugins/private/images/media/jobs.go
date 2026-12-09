@@ -20,8 +20,6 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/ryanhelms/harness-router/internal/config"
 )
 
 var (
@@ -115,15 +113,11 @@ func New(home string) *Manager {
 }
 
 // Ready preserves the original Ming installation check for existing callers.
-func (m *Manager) Ready() bool { return m.ReadyFor(config.MingModelID) }
+func (m *Manager) Ready() bool { return m.ReadyFor(MingModelID) }
 
 func (m *Manager) ReadyFor(id string) bool {
-	_, known := config.ImageModel(id)
+	_, known := worker(id)
 	return known && m.check(id)
-}
-
-func (m *Manager) Available(id string, model config.Model) bool {
-	return model.Capability() != config.ImageGeneration || m.ReadyFor(id)
 }
 
 func digest(data []byte) string {
@@ -159,13 +153,13 @@ func normalize(r *Request) error {
 		r.WorkType = "image"
 	}
 	if r.Model == "" {
-		r.Model = config.MingModelID
+		r.Model = MingModelID
 		if len(r.Candidates) > 0 {
 			r.Model = r.Candidates[0]
 		}
 	}
 	if r.Size == 0 {
-		w, ok := config.ImageWorker(r.Model)
+		w, ok := worker(r.Model)
 		if !ok {
 			return ErrInvalid
 		}
@@ -181,8 +175,8 @@ func normalize(r *Request) error {
 		return ErrInvalid
 	}
 	for i, id := range r.Candidates {
-		worker, ok := config.ImageWorker(id)
-		if !ok || !worker.SupportsSize(r.Size) || slices.Contains(r.Candidates[:i], id) {
+		w, ok := worker(id)
+		if !ok || !w.SupportsSize(r.Size) || slices.Contains(r.Candidates[:i], id) {
 			return ErrInvalid
 		}
 	}
@@ -238,7 +232,7 @@ func (m *Manager) write(workspace string, r record) error {
 	if err != nil {
 		return err
 	}
-	return config.Atomic(filepath.Join(dir, r.ID+".json"), data, 0600)
+	return atomicWrite(filepath.Join(dir, r.ID+".json"), data, 0600)
 }
 
 func (m *Manager) readRaw(workspace, id string) (record, error) {
@@ -465,7 +459,7 @@ func (m *Manager) renderTimeout(req Request) time.Duration {
 	if m.timeout != 0 {
 		return m.timeout
 	}
-	if req.Model == config.Flux3ModelID && req.Size == 2048 {
+	if req.Model == Flux3ModelID && req.Size == 2048 {
 		return 15 * time.Minute
 	}
 	return 5 * time.Minute

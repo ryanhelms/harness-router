@@ -12,12 +12,29 @@ import (
 	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
 	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 
 // errNoBackend stops startup when no internal plugin provides
 // kernel.config.backend.
 var errNoBackend = errors.New("no configuration backend: nothing provides " + kernelslots.ConfigBackend)
+
+// init registers the images plugin's generator models with the kernel
+// catalog. config.init() registers the same descriptors until C2 Phase 11,
+// so this is a no-op; a descriptor that differs from a reserved one panics.
+func init() {
+	for _, w := range media.LocalWorkers() {
+		if err := config.RegisterGeneratorModel(imageGeneratorModel(w)); err != nil {
+			panic(fmt.Errorf("register %s: %w", w.ID, err))
+		}
+	}
+}
+
+// imageGeneratorModel is the kernel catalog entry for an images worker.
+func imageGeneratorModel(w media.WorkerCapability) config.GeneratorModel {
+	return config.GeneratorModel{ID: w.ID, Protocol: w.Protocol, WireModel: w.WireModel, Capability: config.ImageGeneration}
+}
 
 // kernelEntry is the kernel's loader entry. It declares the kernel slot
 // table and contributes backend to kernel.config.backend; a nil backend

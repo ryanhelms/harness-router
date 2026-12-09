@@ -47,7 +47,7 @@ func TestWorkerTreatsFileNamesAsLiteralPrompts(t *testing.T) {
 	write(filepath.Join(model, "ming_mlx", "pipeline.py"), []byte(fake))
 	write(filepath.Join(model, "mlx", "core.py"), []byte("def reset_peak_memory(): pass\n"))
 	write(filepath.Join(model, "mlx", "__init__.py"), nil)
-	worker, err := os.ReadFile(filepath.Join("..", "..", "scripts", "ming-worker.py"))
+	worker, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "..", "scripts", "ming-worker.py"))
 	if err != nil {
 		t.Fatal(err)
 	}

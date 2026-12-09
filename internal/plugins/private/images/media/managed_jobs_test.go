@@ -19,8 +19,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/ryanhelms/harness-router/internal/config"
 )
 
 func TestFallbackAndRecoverableCancellation(t *testing.T) {
@@ -41,18 +39,18 @@ func TestFallbackAndRecoverableCancellation(t *testing.T) {
 				return ctx.Err()
 			}
 		}
-		if r.Model == config.MingModelID && r.Prompt == "fallback" {
+		if r.Model == MingModelID && r.Prompt == "fallback" {
 			_, err := w.Write([]byte("bad image"))
 			return err
 		}
 		return renderTestImage(ctx, r, w)
 	})
-	orig, err := m.Submit(dir, Request{Prompt: "cancel me", IdempotencyKey: "start", Model: config.MingModelID})
+	orig, err := m.Submit(dir, Request{Prompt: "cancel me", IdempotencyKey: "start", Model: MingModelID})
 	if err != nil {
 		t.Fatal(err)
 	}
 	<-started
-	next, err := m.Submit(dir, Request{Prompt: "fallback", IdempotencyKey: "other", Model: config.MingModelID, Candidates: []string{config.MingModelID, config.Flux3ModelID}})
+	next, err := m.Submit(dir, Request{Prompt: "fallback", IdempotencyKey: "other", Model: MingModelID, Candidates: []string{MingModelID, Flux3ModelID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +72,7 @@ func TestFallbackAndRecoverableCancellation(t *testing.T) {
 		t.Fatal(cancelled)
 	}
 	done := waitStatus(t, m, dir, next.ID, "succeeded")
-	if done.Model != config.Flux3ModelID || done.Attempts != 2 || done.ID != next.ID {
+	if done.Model != Flux3ModelID || done.Attempts != 2 || done.ID != next.ID {
 		t.Fatal("wrong fallback receipt", done)
 	}
 	reopened, err := m.OpenArtifact(dir, done.ID)
@@ -100,7 +98,7 @@ func TestFallbackAndRecoverableCancellation(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !slices.Equal(rendered, []string{config.MingModelID, config.MingModelID, config.Flux3ModelID, config.MingModelID}) {
+	if !slices.Equal(rendered, []string{MingModelID, MingModelID, Flux3ModelID, MingModelID}) {
 		t.Fatal(rendered)
 	}
 }
@@ -249,7 +247,7 @@ func (thirdImageBackend) Render(ctx context.Context, home string, r Request, out
 }
 func TestRegisterThirdImageBackendThroughQueue(t *testing.T) {
 	id := fmt.Sprintf("trusted/fixture-%d", time.Now().UnixNano())
-	if err := RegisterWorker(config.ImageWorkerCapability{Version: 1, ID: id, Protocol: "trustedfixture", WireModel: "fixture/image", SquareSizes: []int{512}}, thirdImageBackend{}); err != nil {
+	if err := RegisterWorker(WorkerCapability{Version: 1, ID: id, Protocol: "trustedfixture", WireModel: "fixture/image", SquareSizes: []int{512}}, thirdImageBackend{}); err != nil {
 		t.Fatal(err)
 	}
 	m := New(testDir(t))

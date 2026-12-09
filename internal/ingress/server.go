@@ -12,7 +12,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ir"
 	"github.com/ryanhelms/harness-router/internal/kernel/capability"
-	"github.com/ryanhelms/harness-router/internal/media"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"github.com/ryanhelms/harness-router/internal/ui"
@@ -61,7 +61,9 @@ func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
 	cli := egress.NewForHome(home)
 	queue := media.New(home)
 	engine := router.New(cli)
-	engine.Available = queue.Available
+	engine.Available = func(id string, m config.Model) bool {
+		return m.Capability() != config.ImageGeneration || queue.ReadyFor(id)
+	}
 	console := ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home).WithExecution(engine, queue, token)
 	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, Media: queue, capabilities: newCapabilities(), Token: token, Home: home, contexts: map[string]Workspace{}}
 }

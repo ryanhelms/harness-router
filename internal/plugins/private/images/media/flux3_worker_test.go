@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/ryanhelms/harness-router/internal/config"
 )
 
 func TestFlux3ReadinessAndCommandUseOnlySelectedWorker(t *testing.T) {
@@ -29,7 +27,7 @@ func TestFlux3ReadinessAndCommandUseOnlySelectedWorker(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	flux := localWorkers[config.Flux3ModelID]
+	flux := localWorkers[Flux3ModelID]
 	if flux.installed(base) {
 		t.Fatal("snapshot without marker accepted")
 	}
@@ -42,17 +40,17 @@ func TestFlux3ReadinessAndCommandUseOnlySelectedWorker(t *testing.T) {
 	if err := os.WriteFile(marker, []byte(flux3Revision+"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if !flux.installed(base) || localWorkers[config.MingModelID].installed(base) {
+	if !flux.installed(base) || localWorkers[MingModelID].installed(base) {
 		t.Fatal("workers did not have independent readiness")
 	}
 	m := New(home)
 	defer m.Close()
 	if runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" {
-		if !m.Available(config.Flux3ModelID, config.Flux3Model()) || m.Available(config.MingModelID, config.MingModel()) {
+		if !m.ReadyFor(Flux3ModelID) || m.ReadyFor(MingModelID) {
 			t.Fatal("routing treated the wrong worker as installed")
 		}
 		prompt := "/private/literal prompt"
-		cmd, err := m.command(context.Background(), Request{Model: config.Flux3ModelID, Prompt: prompt, Size: 2048, Seed: 12})
+		cmd, err := m.command(context.Background(), Request{Model: Flux3ModelID, Prompt: prompt, Size: 2048, Seed: 12})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,17 +83,17 @@ func TestImageWorkerRenderDeadlines(t *testing.T) {
 		size  int
 		want  time.Duration
 	}{
-		{config.MingModelID, 1024, 5 * time.Minute},
-		{config.MingModelID, 2048, 5 * time.Minute},
-		{config.Flux3ModelID, 1024, 5 * time.Minute},
-		{config.Flux3ModelID, 2048, 15 * time.Minute},
+		{MingModelID, 1024, 5 * time.Minute},
+		{MingModelID, 2048, 5 * time.Minute},
+		{Flux3ModelID, 1024, 5 * time.Minute},
+		{Flux3ModelID, 2048, 15 * time.Minute},
 	} {
 		if got := m.renderTimeout(Request{Model: tc.model, Size: tc.size}); got != tc.want {
 			t.Fatalf("%s at %d: timeout %v, want %v", tc.model, tc.size, got, tc.want)
 		}
 	}
 	m.timeout = 15 * time.Millisecond
-	if m.renderTimeout(Request{Model: config.Flux3ModelID, Size: 2048}) != m.timeout {
+	if m.renderTimeout(Request{Model: Flux3ModelID, Size: 2048}) != m.timeout {
 		t.Fatal("test override was ignored")
 	}
 }
