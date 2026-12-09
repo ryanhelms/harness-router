@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -72,6 +73,20 @@ func validCapability(w WorkerCapability) (WorkerCapability, error) {
 // Worker returns the descriptor media holds for id: a local worker or a
 // registered adapter. The images admitter reads square sizes from it.
 func Worker(id string) (WorkerCapability, bool) { return worker(id) }
+
+// Workers returns every worker media can run, sorted by ID: the local
+// workers and the adapters RegisterWorker added.
+func Workers() []WorkerCapability {
+	workers.RLock()
+	defer workers.RUnlock()
+	out := make([]WorkerCapability, 0, len(workers.byID))
+	for _, w := range workers.byID {
+		w.SquareSizes = slices.Clone(w.SquareSizes)
+		out = append(out, w)
+	}
+	slices.SortFunc(out, func(a, b WorkerCapability) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
 
 // worker returns the descriptor media holds for id.
 func worker(id string) (WorkerCapability, bool) {

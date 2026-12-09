@@ -71,8 +71,8 @@ func (v Request) Validate() error {
 	if utf8.RuneCountInString(v.Harness) < 1 {
 		return errors.New("harness: is shorter than minLength 1")
 	}
-	if utf8.RuneCountInString(v.Harness) > 64 {
-		return errors.New("harness: is longer than maxLength 64")
+	if utf8.RuneCountInString(v.Harness) > 96 {
+		return errors.New("harness: is longer than maxLength 96")
 	}
 	if utf8.RuneCountInString(v.Cwd) > 4096 {
 		return errors.New("cwd: is longer than maxLength 4096")

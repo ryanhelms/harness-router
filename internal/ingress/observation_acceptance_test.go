@@ -44,6 +44,8 @@ func TestCompletedImageJobAgreesAcrossReceiptAndCLIOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	api, routing := system(t, map[string]config.Model{"worker": backend("http://127.0.0.1:1", "chat")}, "worker")
+	// cmd gives the server the images plugin's queue.
+	api.UseMedia(media.New(api.Home))
 	t.Cleanup(api.Close)
 	dashboard := httptest.NewServer(api.UI)
 	defer dashboard.Close()

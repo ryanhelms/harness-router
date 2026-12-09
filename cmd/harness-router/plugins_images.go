@@ -1,0 +1,170 @@
+//go:build !no_images
+
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+
+	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/egress"
+	"github.com/ryanhelms/harness-router/internal/ingress"
+	"github.com/ryanhelms/harness-router/internal/kernel/broker"
+	"github.com/ryanhelms/harness-router/internal/kernel/host"
+	"github.com/ryanhelms/harness-router/internal/kernel/loader"
+	"github.com/ryanhelms/harness-router/internal/kernel/slots"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
+	"github.com/ryanhelms/harness-router/internal/router"
+)
+
+// init registers the images plugin's generator models with the kernel
+// catalog and links the images plugin into the binary. config.init()
+// registers the same descriptors until C2 Phase 11, so the registration is
+// a no-op; a descriptor that differs from a reserved one panics.
+//
+// CLI commands load config in their own process, without the loader, so
+// init also sets the describer, admitter and voter hint they use (C2
+// Phase 11 wires them per command). The daemon replaces all three from the
+// loaded images plugin, or clears them when plugins: disables it.
+func init() {
+	for _, w := range media.LocalWorkers() {
+		if err := config.RegisterGeneratorModel(imageGeneratorModel(w)); err != nil {
+			panic(fmt.Errorf("register %s: %w", w.ID, err))
+		}
+	}
+	config.SetImageDescriber(describeImageWorker)
+	linkImagesAdmission()
+	linkers = append(linkers, imagesPlugin)
+}
+
+// registerImageWorker adds a trusted image worker adapter to media and its
+// model to the kernel catalog, which the images plugin's describe must
+// match at startup.
+func registerImageWorker(w media.WorkerCapability, backend media.WorkerBackend) error {
+	if err := config.RegisterGeneratorModel(imageGeneratorModel(w)); err != nil {
+		return err
+	}
+	return media.RegisterWorker(w, backend)
+}
+
+// imagesPlugin is the images plugin's loader entry. images is a private
+// plugin, so plugins: can disable it.
+//
+// The grants and LocalVerified are a trust by assertion (decisions.md,
+// "Images is trusted with private turns by assertion"): images is
+// first-party code linked into the router, and its workers run under
+// sandbox-exec. Private image turns with a local voter queue jobs today
+// (C2 Phase 1), so images keeps prompt.private. Plan D replaces the
+// assertion with sandbox verification. Third-party images.worker
+// contributors never get it.
+//
+// images keeps its legacy directory <home>/media: installed workers, jobs
+// and history.sqlite do not move.
+func imagesPlugin(home string) linkedPlugin {
+	p := images.New()
+	return linkedPlugin{Entry: imagesEntry(home, p), link: func(c *composed, enabled bool) (pluginLink, error) {
+		return linkImages(c, p, enabled)
+	}}
+}
+
+// imagesEntry is the loader entry of p.
+func imagesEntry(home string, p *images.Plugin) loader.Entry {
+	return host.Entry(loader.Entry{
+		ID:       images.ID,
+		Tier:     slots.Private,
+		Grants:   []slots.Grant{broker.PromptRead, broker.PromptPrivate, broker.WorkspaceRead},
+		Locality: slots.LocalVerified,
+		Dir:      filepath.Join(home, "media"),
+	}, p, host.Env{Home: home})
+}
+
+var errImagesNotSelected = errors.New("images: the images plugin is not the image.generate generator")
+
+// linkImages sets the router admitter, the voter hint and the image
+// describer for image.generate from the loaded images plugin, and gives
+// the server its job queue and job links. With images disabled it clears
+// all three, so image work types are ineligible and routing stays
+// provider-first. Closing the link restores what was there and stops the
+// job queue.
+func linkImages(c *composed, p *images.Plugin, enabled bool) (pluginLink, error) {
+	if !enabled {
+		restoreAdmitter := router.SetAdmitter(config.ImageGeneration, nil)
+		restoreHint := egress.SetVoterHint(config.ImageGeneration, nil)
+		prior := config.SetImageDescriber(nil)
+		return pluginLink{close: func() {
+			restoreAdmitter()
+			restoreHint()
+			config.SetImageDescriber(prior)
+			p.Close()
+		}}, nil
+	}
+	plugin, d, sdk, ok := c.generators.Generator(config.ImageGeneration)
+	kernel, hasKernel := c.loaded.Client(slots.Kernel)
+	if !ok || !sdk || plugin != images.ID || !hasKernel {
+		return pluginLink{}, errImagesNotSelected
+	}
+	restoreAdmitter := router.SetAdmitter(config.ImageGeneration, func(ready func(string) bool) router.Admitter {
+		return host.CallAdmitter(kernel, images.ID, func(ctx context.Context) context.Context { return images.WithReady(ctx, ready) })
+	})
+	var hint *egress.VoterHint
+	if d.VoterHint != nil {
+		hint = &egress.VoterHint{Yes: d.VoterHint.Yes, No: d.VoterHint.No}
+	}
+	restoreHint := egress.SetVoterHint(config.ImageGeneration, hint)
+	described := map[string]bool{}
+	for _, m := range d.Models {
+		described[string(m.ID)] = true
+	}
+	prior := config.SetImageDescriber(func(id string) (config.ImageDescription, bool) {
+		if !described[id] {
+			return config.ImageDescription{}, false
+		}
+		return describeImageWorker(id)
+	})
+	return pluginLink{
+		serve: func(s *ingress.Server) {
+			s.UseMedia(p.Manager())
+			p.SetJobLink(func(workspace, id string) string { return s.UI.JobLink(s.DashboardURL, workspace, id) })
+		},
+		close: func() {
+			restoreAdmitter()
+			restoreHint()
+			config.SetImageDescriber(prior)
+			p.Close()
+		},
+	}, nil
+}
+
+// describeImageWorker describes a worker the images plugin can run.
+func describeImageWorker(id string) (config.ImageDescription, bool) {
+	w, ok := media.Worker(id)
+	if !ok {
+		return config.ImageDescription{}, false
+	}
+	return imageDescription(w), true
+}
+
+// imageDescription is the summary's image_worker for an images worker.
+func imageDescription(w media.WorkerCapability) config.ImageDescription {
+	return config.ImageDescription{Version: w.Version, ID: w.ID, Protocol: w.Protocol, WireModel: w.WireModel, Sizes: w.SquareSizes}
+}
+
+// linkImagesAdmission sets the images plugin's admit and voter hint for
+// image.generate in a CLI process, calling the plugin's code directly
+// through the kernel host's adapter. The daemon replaces both in
+// linkImages.
+func linkImagesAdmission() {
+	router.SetAdmitter(config.ImageGeneration, func(ready func(string) bool) router.Admitter {
+		return host.Admitter(images.ID, images.Admitter{Ready: ready}.Admit)
+	})
+	h := images.VoterHint()
+	egress.SetVoterHint(config.ImageGeneration, &egress.VoterHint{Yes: h.Yes, No: h.No})
+}
+
+// imageGeneratorModel is the kernel catalog entry for an images worker.
+func imageGeneratorModel(w media.WorkerCapability) config.GeneratorModel {
+	return config.GeneratorModel{ID: w.ID, Protocol: w.Protocol, WireModel: w.WireModel, Capability: config.ImageGeneration}
+}

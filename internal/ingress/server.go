@@ -42,7 +42,7 @@ type Server struct {
 	FirstOutputBudget time.Duration
 	StreamIdleTimeout time.Duration
 	Media             *media.Manager
-	capabilities      *capability.Registry[executor] // nil selects the built-in text and image executors
+	capabilities      *capability.Registry[executor] // nil selects the built-in text executor
 	history           *responseHistory
 	debug             chan payload
 	Config            *config.Store
@@ -57,16 +57,35 @@ type Server struct {
 	contexts          map[string]Workspace
 }
 
+// New returns a server with the built-in generators and no image queue:
+// the composition root adds the images plugin's with UseGenerators and
+// UseMedia.
 func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
 	cli := egress.NewForHome(home)
-	queue := media.New(home)
 	engine := router.New(cli)
-	// Admitters that run turns check this server's worker queue.
-	engine.Admitters = router.Admitters(queue.ReadyFor)
-	console := ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home).WithExecution(engine, queue, token)
-	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, Media: queue, capabilities: newCapabilities(), Token: token, Home: home, contexts: map[string]Workspace{}}
+	console := ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home).WithExecution(engine, nil, token)
+	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, capabilities: newCapabilities(), Token: token, Home: home, contexts: map[string]Workspace{}}
 }
-func (s *Server) Close() { s.managed.close(); s.Media.Close(); s.history.close() }
+
+// UseMedia makes s use queue, the images plugin's job queue, for the jobs
+// operation and dashboard, and binds the admitters that run turns to its
+// worker check. Call it after the admitters are set and before s serves.
+// Without it Media stays nil: images is off, and jobs are unavailable. The
+// jobs operation and dashboard read Media until they move into the plugin
+// (C2 Phases 12 and 13).
+func (s *Server) UseMedia(queue *media.Manager) {
+	s.Media = queue
+	s.Engine.Admitters = router.Admitters(queue.ReadyFor)
+	s.UI.WithExecution(s.Engine, queue, s.Token)
+}
+
+func (s *Server) Close() {
+	s.managed.close()
+	if s.Media != nil {
+		s.Media.Close()
+	}
+	s.history.close()
+}
 
 func reply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

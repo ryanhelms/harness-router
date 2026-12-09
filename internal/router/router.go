@@ -89,6 +89,21 @@ func (d *Decision) MergeImagesExtension(fields map[string]any) error {
 	return d.mergeExtension(imagesNamespace, raw)
 }
 
+// MergeExtension merges the JSON object obj into Extensions[namespace]: its
+// keys replace the same keys, and every other key is kept. It fails, and
+// changes nothing, when obj or the entry already there is not a JSON
+// object.
+func (d *Decision) MergeExtension(namespace string, obj json.RawMessage) error {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(obj, &fields); err != nil {
+		return err
+	}
+	if fields == nil {
+		return errors.New("router: extension is not a JSON object")
+	}
+	return d.mergeExtension(namespace, fields)
+}
+
 // mergeExtension sets keys in Extensions[namespace] and keeps every other key
 // already in that object, on a copy of the Extensions map.
 func (d *Decision) mergeExtension(namespace string, fields map[string]json.RawMessage) error {

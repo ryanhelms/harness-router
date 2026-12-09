@@ -43,25 +43,33 @@ func capabilityServers(t *testing.T) map[string]*Server {
 	return map[string]*Server{"New": built, "literal": {Log: log}}
 }
 
-func TestNewRegistersTextAndImage(t *testing.T) {
+// New registers only the built-in text generator and no image queue: the
+// images plugin's generator and queue come from cmd (C2 Phase 10).
+func TestNewRegistersText(t *testing.T) {
 	s := New(&config.Store{}, t.TempDir(), "token", capabilityLog(t))
 	defer s.Close()
-	for _, name := range []string{"", config.TextGeneration, config.ImageGeneration} {
+	for _, name := range []string{"", config.TextGeneration} {
 		if _, ok := s.capabilities.Lookup(name); !ok {
 			t.Fatalf("New did not register %q", name)
 		}
 	}
-	if err := s.capabilities.Register(config.ImageGeneration, executor{}); err == nil {
-		t.Fatal("registering image.generate twice succeeded")
+	if _, ok := s.capabilities.Lookup(config.ImageGeneration); ok {
+		t.Fatal("New registered an image generator")
+	}
+	if s.Media != nil {
+		t.Fatal("New created an image queue")
 	}
 }
 
-func TestGatewayRefusesLocalImageWith409(t *testing.T) {
+// With no image generator, a local image decision on the gateway keeps the
+// text path; the 409 comes with the images plugin's gateway_refusal (see
+// TestGenerateKernelWritesReply and cmd's TestCharacterizationGatewayRefusal).
+func TestGatewayImageWithoutGenerator(t *testing.T) {
 	for name, s := range capabilityServers(t) {
 		w := httptest.NewRecorder()
 		d := router.Decision{Destination: router.Local, Tier: "draw", Capability: config.ImageGeneration, Chain: []string{"image"}}
 		s.execute(w, context.Background(), capabilityRequest(t), config.Unconfigured(), d, nil, time.Now())
-		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Image jobs require a native harness submission") {
+		if w.Code == http.StatusConflict {
 			t.Fatalf("%s: gateway image answered %d %s", name, w.Code, w.Body)
 		}
 	}

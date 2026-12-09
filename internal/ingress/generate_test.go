@@ -20,6 +20,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
 	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/generatev1"
 )
 
 // countingGenerator wraps a generator handler and counts the run calls
@@ -137,7 +138,8 @@ func local(capability string, private bool) router.Decision {
 
 func TestGenerateDeliversOnlyToSelected(t *testing.T) {
 	text := generatorPlugin(TextGenerator, slots.Internal, nil, slots.LocalVerified, generateText)
-	image := generatorPlugin(ImageGenerator, slots.Internal, nil, slots.LocalVerified, generateImage)
+	image := generatorPlugin("image", slots.Internal, nil, slots.LocalVerified,
+		fakeGenerator(config.ImageGeneration, "", NativeResult{Version: 1, Action: router.Block, Text: "no worker"}))
 	fake := generatorPlugin("fake", slots.ThirdParty, []slots.Grant{broker.PromptRead}, slots.Network,
 		fakeGenerator("audio.transcribe", "", NativeResult{Version: 1, Action: router.Local, Text: "fake"}))
 	s, _ := generateServer(t, text, image, fake)
@@ -233,7 +235,9 @@ func TestGenerateKernelWritesReply(t *testing.T) {
 	result := NativeResult{Version: 1, Action: router.Local, Text: "from the generator", JobID: "job-1", JobURL: "http://127.0.0.1/job-1"}
 	good := generatorPlugin("good", slots.Internal, nil, slots.LocalVerified, fakeGenerator("x.good", "Refused by x.good", result))
 	wrong := generatorPlugin("wrong", slots.Internal, nil, slots.LocalVerified, fakeGenerator("x.wrong", "", "not a native result"))
-	image := generatorPlugin(ImageGenerator, slots.Internal, nil, slots.LocalVerified, generateImage)
+	image := sdkGenerator(t, "images", slots.Private, trusted, slots.LocalVerified, &fakeSDKGenerator{
+		describe: generatev1.DescribeReply{Capability: config.ImageGeneration, Models: []generatev1.Model{}, GatewayRefusal: ptr("Image jobs require a native harness submission with a working directory")},
+	})
 	s, _ := generateServer(t, good, wrong, image)
 
 	if got := dispatch(t, s, local("x.good", false)); got != result {
@@ -249,7 +253,7 @@ func TestGenerateKernelWritesReply(t *testing.T) {
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Refused by x.good") {
 		t.Fatalf("gateway answered %d %s", w.Code, w.Body)
 	}
-	// The built-in image generator keeps today's refusal text.
+	// An SDK generator's gateway_refusal reaches the gateway too.
 	w = httptest.NewRecorder()
 	s.execute(w, context.Background(), generateRequestFor(t), config.Unconfigured(), local(config.ImageGeneration, false), nil, time.Now())
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Image jobs require a native harness submission with a working directory") {
