@@ -479,6 +479,7 @@ func TestHandlerErrorAndSpans(t *testing.T) {
 	if r := replyOf(t, replies, "fails"); !errors.Is(r.Err, boom) || r.Value != nil {
 		t.Errorf("fails: got %+v, want boom and no value", r)
 	}
+	b.flushSpans() // spans reach onSpan from the span goroutine
 	want := map[string]Outcome{"ok": OutcomeOK, "fails": OutcomeError, "blind": OutcomeLabelDenied}
 	mu.Lock()
 	defer mu.Unlock()
@@ -495,8 +496,263 @@ func TestHandlerErrorAndSpans(t *testing.T) {
 	spans = spans[:0]
 	mu.Unlock()
 	_, err = b.Call(context.Background(), "nobody", "kernel.voter", nil, "req")
+	b.flushSpans()
 	mu.Lock()
 	if !errors.Is(err, ErrCaller) || len(spans) != 1 || spans[0].Plugin != "" || spans[0].Outcome != OutcomeRefused {
 		t.Fatalf("refused call: err %v, spans %+v", err, spans)
+	}
+}
+
+// threeContributors builds kernel.voter with contributors a, b and c, and
+// a disabled plugin d that also contributed.
+func threeContributors(t *testing.T, c *calls) *Broker {
+	t.Helper()
+	s := newSetup(t,
+		slots.Plugin{ID: "a", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}},
+		slots.Plugin{ID: "b", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}},
+		slots.Plugin{ID: "c", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}},
+		slots.Plugin{ID: "d", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+		contribute("a", "kernel.voter", 1, c.handler("a", "va")).
+		contribute("b", "kernel.voter", 2, c.handler("b", "vb")).
+		contribute("c", "kernel.voter", 3, c.handler("c", "vc")).
+		contribute("d", "kernel.voter", 4, c.handler("d", "vd"))
+	if _, err := s.r.Resolve([]string{"d"}); err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+	return New(s.r, nil)
+}
+
+func TestCallPluginReachesOnlyNamed(t *testing.T) {
+	var c calls
+	b := threeContributors(t, &c)
+	r, err := b.CallPlugin(context.Background(), slots.Kernel, "kernel.voter", "b", []Label{Prompt}, "req")
+	if err != nil || r.Plugin != "b" || r.Err != nil || r.Value != "vb" {
+		t.Fatalf("got %+v, %v; want value vb from b", r, err)
+	}
+	for _, p := range []string{"a", "c", "d"} {
+		if c.did(p) {
+			t.Errorf("%s ran; only b was named", p)
+		}
+	}
+
+	for _, p := range []string{"nobody", "d"} {
+		var c calls
+		b := threeContributors(t, &c)
+		r, err := b.CallPlugin(context.Background(), slots.Kernel, "kernel.voter", p, nil, "req")
+		if !errors.Is(err, ErrNoContributor) || r != (Reply{}) {
+			t.Errorf("%s: got %+v, %v; want ErrNoContributor", p, r, err)
+		}
+		if len(c.ran) != 0 {
+			t.Errorf("%s: %v ran", p, c.ran)
+		}
+	}
+}
+
+func TestCallPluginAppliesCallChecks(t *testing.T) {
+	var c calls
+	s := newSetup(t,
+		slots.Plugin{ID: "net", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}, Locality: LocalVerified},
+		slots.Plugin{ID: "images", Tier: slots.Private},
+		slots.Plugin{ID: "bad", Tier: slots.ThirdParty},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend, Validator: func(v any) error {
+		if v != "ok" {
+			return errors.New("not ok")
+		}
+		return nil
+	}}).
+		contribute("net", "kernel.voter", 1, c.handler("net", "ok")).
+		contribute("bad", "kernel.voter", 2, c.handler("bad", "nope"))
+	b := s.broker()
+
+	// Label: a private call to a contributor without prompt.private.
+	r, err := b.CallPlugin(context.Background(), slots.Kernel, "kernel.voter", "net", []Label{Private}, "req")
+	if err != nil || !errors.Is(r.Err, ErrLabelDenied) || r.Value != nil {
+		t.Errorf("private: got %+v, %v; want ErrLabelDenied in the reply", r, err)
+	}
+	if c.did("net") {
+		t.Error("net saw a private request")
+	}
+
+	// Caller: not the slot's owner.
+	if _, err := b.CallPlugin(context.Background(), "images", "kernel.voter", "net", nil, "req"); !errors.Is(err, ErrCaller) {
+		t.Errorf("non-owner: got %v, want ErrCaller", err)
+	}
+
+	// Validator.
+	if r, err := b.CallPlugin(context.Background(), slots.Kernel, "kernel.voter", "bad", nil, "req"); err != nil || !errors.Is(r.Err, ErrReplyInvalid) {
+		t.Errorf("validator: got %+v, %v; want ErrReplyInvalid", r, err)
+	}
+
+	// Depth: a call made from inside a handler already at MaxDepth.
+	ctx := context.WithValue(context.Background(), frameKey{}, &frame{plugin: slots.Kernel, depth: MaxDepth})
+	if _, err := b.CallPlugin(ctx, slots.Kernel, "kernel.voter", "net", nil, "req"); !errors.Is(err, ErrDepth) {
+		t.Errorf("depth: got %v, want ErrDepth", err)
+	}
+	if c.did("net") {
+		t.Error("net ran on a refused call")
+	}
+}
+
+// spanLog collects spans from a broker.
+type spanLog struct {
+	mu    sync.Mutex
+	spans []Span
+}
+
+func (l *spanLog) add(s Span) {
+	l.mu.Lock()
+	l.spans = append(l.spans, s)
+	l.mu.Unlock()
+}
+
+func (l *spanLog) outcome(plugin string) Outcome {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, s := range l.spans {
+		if s.Plugin == plugin {
+			return s.Outcome
+		}
+	}
+	return ""
+}
+
+func TestHandlerPanicIsContained(t *testing.T) {
+	var c calls
+	var log spanLog
+	s := newSetup(t,
+		slots.Plugin{ID: "panics", Tier: slots.ThirdParty},
+		slots.Plugin{ID: "after", Tier: slots.ThirdParty},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+		contribute("panics", "kernel.voter", 1, func(context.Context, any) (any, error) { panic("kaboom") }).
+		contribute("after", "kernel.voter", 2, c.handler("after", "v"))
+	if _, err := s.r.Resolve(nil); err != nil {
+		t.Fatal(err)
+	}
+	b := New(s.r, log.add)
+	defer b.Close()
+
+	// Both delivery paths: a context with no deadline calls directly.
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	for _, ctx := range []context.Context{context.Background(), ctx} {
+		replies, err := b.Call(ctx, slots.Kernel, "kernel.voter", nil, "req")
+		if err != nil {
+			t.Fatalf("Call: %v", err)
+		}
+		if r := replyOf(t, replies, "panics"); !errors.Is(r.Err, ErrPanic) || r.Value != nil {
+			t.Errorf("panics: got %+v, want ErrPanic", r)
+		}
+		if r := replyOf(t, replies, "after"); r.Err != nil || r.Value != "v" {
+			t.Errorf("after: got %+v, want v", r)
+		}
+	}
+	b.flushSpans()
+	if o := log.outcome("panics"); o != OutcomePanic {
+		t.Errorf("span outcome %q, want %q", o, OutcomePanic)
+	}
+}
+
+func TestHandlerIgnoringDeadline(t *testing.T) {
+	release := make(chan struct{})
+	finished := make(chan struct{})
+	var log spanLog
+	s := newSetup(t,
+		slots.Plugin{ID: "slow", Tier: slots.ThirdParty},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+		contribute("slow", "kernel.voter", 1, func(context.Context, any) (any, error) {
+			defer close(finished)
+			<-release // ignores ctx
+			return "late", nil
+		})
+	if _, err := s.r.Resolve(nil); err != nil {
+		t.Fatal(err)
+	}
+	b := New(s.r, log.add)
+	defer b.Close()
+
+	const deadline = 100 * time.Millisecond
+	ctx, cancel := context.WithTimeout(context.Background(), deadline)
+	defer cancel()
+	start := time.Now()
+	replies, err := b.Call(ctx, slots.Kernel, "kernel.voter", nil, "req")
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if elapsed > deadline+50*time.Millisecond {
+		t.Errorf("Call took %v, want under %v", elapsed, deadline+50*time.Millisecond)
+	}
+	if r := replies[0]; !errors.Is(r.Err, context.DeadlineExceeded) || r.Value != nil {
+		t.Errorf("got %+v, want DeadlineExceeded and no value", r)
+	}
+	// The handler's late reply is dropped: it returns into nothing.
+	close(release)
+	<-finished
+	if replies[0].Value != nil {
+		t.Errorf("late reply reached the caller: %+v", replies[0])
+	}
+	b.flushSpans()
+	if o := log.outcome("slow"); o != OutcomeDeadline {
+		t.Errorf("span outcome %q, want %q", o, OutcomeDeadline)
+	}
+}
+
+func TestBlockingSpanConsumer(t *testing.T) {
+	block := make(chan struct{})
+	s := newSetup(t,
+		slots.Plugin{ID: "p", Tier: slots.ThirdParty},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+		contribute("p", "kernel.voter", 1, func(context.Context, any) (any, error) { return "v", nil })
+	if _, err := s.r.Resolve(nil); err != nil {
+		t.Fatal(err)
+	}
+	b := New(s.r, func(Span) { <-block })
+	defer b.Close()
+	defer close(block)
+
+	const n = spanQueueSize + 100
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range n {
+			if _, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", nil, "req"); err != nil {
+				t.Errorf("Call: %v", err)
+				return
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Call blocked on the span consumer")
+	}
+	// One span is stuck in onSpan, spanQueueSize wait in the queue.
+	if got, want := b.DroppedSpans(), uint64(n-spanQueueSize-1); got < want {
+		t.Errorf("DroppedSpans() = %d, want at least %d", got, want)
+	}
+}
+
+func TestWorkspacePathNeedsWorkspaceRead(t *testing.T) {
+	var c calls
+	b := newSetup(t,
+		slots.Plugin{ID: "reader", Tier: slots.ThirdParty, Grants: []Grant{WorkspaceRead}},
+		slots.Plugin{ID: "blind", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}},
+	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+		contribute("reader", "kernel.voter", 1, c.handler("reader", "r")).
+		contribute("blind", "kernel.voter", 2, c.handler("blind", "b")).
+		broker()
+	replies, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", []Label{WorkspacePath}, "req")
+	if err != nil {
+		t.Fatalf("Call: %v", err)
+	}
+	if r := replyOf(t, replies, "reader"); r.Err != nil || r.Value != "r" {
+		t.Errorf("reader: got %+v, want r", r)
+	}
+	if r := replyOf(t, replies, "blind"); !errors.Is(r.Err, ErrLabelDenied) {
+		t.Errorf("blind: got %+v, want ErrLabelDenied", r)
+	}
+	if c.did("blind") {
+		t.Error("blind received a workspace path")
 	}
 }

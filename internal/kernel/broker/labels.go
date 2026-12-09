@@ -31,22 +31,25 @@ const (
 const (
 	PromptRead    Grant = "prompt.read"
 	PromptPrivate Grant = "prompt.private"
+	WorkspaceRead Grant = "workspace.read"
 )
 
 var (
-	ErrLabelDenied  = errors.New("broker: label not granted")
-	ErrDepth        = errors.New("broker: nesting depth exceeded")
-	ErrReplyInvalid = errors.New("broker: reply rejected by the slot's validator")
-	ErrCaller       = errors.New("broker: caller may not call this slot")
-	ErrNotHandler   = errors.New("broker: slot contribution is not a broker.Handler")
+	ErrLabelDenied   = errors.New("broker: label not granted")
+	ErrDepth         = errors.New("broker: nesting depth exceeded")
+	ErrReplyInvalid  = errors.New("broker: reply rejected by the slot's validator")
+	ErrCaller        = errors.New("broker: caller may not call this slot")
+	ErrNotHandler    = errors.New("broker: slot contribution is not a broker.Handler")
+	ErrPanic         = errors.New("broker: handler panicked")
+	ErrNoContributor = errors.New("broker: plugin does not contribute to this slot")
 )
 
 // labelGrants says which grant covers each label. A label missing here is
-// covered by no grant, so only the kernel may carry it. WorkspacePath has
-// no grant yet: the design names none.
+// covered by no grant, so only the kernel may carry it.
 var labelGrants = map[Label]Grant{
-	Prompt:  PromptRead,
-	Private: PromptPrivate,
+	Prompt:        PromptRead,
+	Private:       PromptPrivate,
+	WorkspacePath: WorkspaceRead,
 }
 
 // holds reports whether a plugin with these grants and locality may
