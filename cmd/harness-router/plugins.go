@@ -8,11 +8,15 @@ import (
 	"slices"
 
 	"github.com/ryanhelms/harness-router/internal/config"
+	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ingress"
+	"github.com/ryanhelms/harness-router/internal/kernel/host"
 	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
 	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
+	"github.com/ryanhelms/harness-router/internal/plugins/private/images"
 	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
+	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
 
@@ -29,6 +33,18 @@ func init() {
 			panic(fmt.Errorf("register %s: %w", w.ID, err))
 		}
 	}
+	linkImagesAdmission()
+}
+
+// linkImagesAdmission sets the images plugin's admit and voter hint for
+// image.generate, through the kernel host's adapter. C2 Phase 10 moves
+// this behind kernel.generate.
+func linkImagesAdmission() {
+	router.SetAdmitter(config.ImageGeneration, func(ready func(string) bool) router.Admitter {
+		return host.Admitter(images.ID, images.Admitter{Ready: ready}.Admit)
+	})
+	h := images.VoterHint()
+	egress.SetVoterHint(config.ImageGeneration, &egress.VoterHint{Yes: h.Yes, No: h.No})
 }
 
 // imageGeneratorModel is the kernel catalog entry for an images worker.

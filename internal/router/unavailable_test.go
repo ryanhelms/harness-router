@@ -32,16 +32,24 @@ func TestUnavailableImageModelNeverEligible(t *testing.T) {
 		t.Fatal("a voter was asked about a work type with no eligible candidate")
 		return config.WorkScores{}, nil
 	})
+	// The admitter keeps whatever reaches it; the capability filter runs
+	// first, so an unavailable model never does.
+	var calls []admitCall
+	setTestAdmitter(t, admitAll(&calls))
 	for _, prompt := range []string{"Design a 1024 px logo", "Draw a logo", "Fix the failing test"} {
 		turn := newTurn(t, prompt)
 		p := PreviewRules(c, turn)
 		e := New(voter)
-		e.Available = func(string, config.Model) bool { return true }
 		d := e.Route(context.Background(), c, turn)
 		for _, got := range []Decision{p, d} {
 			if got.Destination != Provider || got.SelectedCandidate != "" || slices.Contains(got.EligibleModels, config.MingModelID) || slices.Contains(got.EligibleModels, config.Flux3ModelID) {
 				t.Errorf("%q: %+v", prompt, got)
 			}
+		}
+	}
+	for _, call := range calls {
+		if len(call.candidates) != 0 {
+			t.Fatalf("an unavailable model reached the admitter: %+v", calls)
 		}
 	}
 }

@@ -1,7 +1,7 @@
 ---
 phase: 7
 title: "move-image-eligibility"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [6]  # also C1 Phase 11 (kernel host conversions)

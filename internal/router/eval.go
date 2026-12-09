@@ -389,7 +389,10 @@ func EvaluateProviderFixture(ctx context.Context, c *config.Config, client Class
 			r.Harness = f.Harness
 		}
 		engine := New(client)
-		engine.Available = func(id string, _ config.Model) bool {
+		// Simulated installs: every admitted worker counts as ready, and
+		// available_models restricts the candidates of every capability.
+		engine.Admitters = Admitters(func(string) bool { return true })
+		engine.available = func(id string) bool {
 			return f.AvailableModels == nil || slices.Contains(*f.AvailableModels, id)
 		}
 		d := engine.Route(ctx, c.ForWorkspace(cwd), r)

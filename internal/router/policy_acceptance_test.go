@@ -24,28 +24,19 @@ func TestWorkerPreviewRegistryAndOutputIntent(t *testing.T) {
 	if config.RegisterImageWorker(invalid) == nil {
 		t.Fatal("unsupported worker protocol")
 	}
+	// The preview and size cases moved with the image logic to
+	// TestImagesAdmit in internal/plugins/private/images (C2 Phase 7). The
+	// router half: a registered worker's model is a local image candidate
+	// that reaches the admitter in a preview.
+	var calls []admitCall
+	setTestAdmitter(t, admitAll(&calls))
 	c := nestedImageFixture(third.ID)
-	voter := workVote(func(context.Context, config.Model, []config.WorkType, string, bool) (config.WorkScores, error) {
-		return config.WorkScores{Matches: map[string]float64{"art": .98}}, nil
-	})
-	for _, tc := range []struct {
-		p string
-		n int
-	}{{"Make a 1024 px logo legible at 32 px", 1024}, {"Design a 512 px logo", 512}, {"Draw a logo", 1024}} {
-		turn := newTurn(t, tc.p)
-		p := PreviewRules(c, turn)
-		if p.Destination != Pending || p.WorkerReadiness() != "unknown" || p.DecisionBackend != "" || !slices.Contains(p.EligibleModels, third.ID) {
-			t.Errorf("preview %q: %+v", tc.p, p)
-		}
-		e := New(voter)
-		e.Available = func(string, config.Model) bool { return true }
-		d := e.Route(context.Background(), c, turn)
-		if d.ImageSize() != tc.n || d.SelectedCandidate != third.ID {
-			t.Errorf("%q: %+v", tc.p, d)
-		}
+	p := PreviewRules(c, newTurn(t, "Design a 512 px logo"))
+	if p.Destination != Pending || p.WorkerReadiness() != "unknown" || p.DecisionBackend != "" || !slices.Contains(p.EligibleModels, third.ID) {
+		t.Errorf("preview: %+v", p)
 	}
-	if d := PreviewRules(c, newTurn(t, "Design a logo at 2048 px")); d.Destination != Provider {
-		t.Fatal("unsupported worker size", d)
+	if len(calls) != 1 || !calls[0].preview || !slices.Equal(calls[0].candidates, []string{third.ID}) {
+		t.Errorf("admit calls %+v", calls)
 	}
 }
 func nestedImageFixture(id string) *config.Config {

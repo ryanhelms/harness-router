@@ -83,6 +83,10 @@ func TestWorkTypePreferenceUsesTypedWireAndEligibleFallback(t *testing.T) {
 	}
 }
 
+// The prompt and size cases of this test moved with the image logic to
+// TestImagesAdmit in internal/plugins/private/images (C2 Phase 7). The
+// router half stays: a work type its admitter keeps nothing for never
+// reaches the voter, and a private turn then blocks.
 func TestImageWorkTypesRejectUnsupportedAndMetaTasksBeforeVoting(t *testing.T) {
 	configtest.RegisterImageFixtures(t)
 	c := nativeConfig()
@@ -93,23 +97,18 @@ func TestImageWorkTypesRejectUnsupportedAndMetaTasksBeforeVoting(t *testing.T) {
 		n++
 		return config.WorkScores{Matches: map[string]float64{w[0].ID: .98}}, nil
 	}))
-	e.Available = func(_ string, _ config.Model) bool { return true }
-	for _, prompt := range []string{"Write me a prompt to generate an image of a snowy cabin.", "Give me code to draw a fox.", "Explain how to create a poster.", "Implement a plotting library.", "Please draw a landscape-format poster in 16:9.", "Edit this image to make a poster.", "Draw a fox at 512x512.", "Render a fox with width 768.", "Generate an image with a transparent background.", "Draw a fox as an SVG.", "Make me three separate posters.", "Draw a fox at 2048x1024.", "Make a poster in Photoshop; use Photoshop to edit this file.", "Draw a fox at 1024x1024 then upscale to 2048x2048."} {
-		if d := e.Route(context.Background(), c, newTurn(t, prompt)); d.Destination != Provider || n != 0 {
-			t.Fatalf("%q invoked a voter: %+v", prompt, d)
+	ready := true
+	e.Admitters = map[string]Admitter{config.ImageGeneration: fakeAdmitter{fn: func(_ bool, candidates []string) (Admission, error) {
+		if !ready {
+			return Admission{Candidates: []string{}}, nil
 		}
-	}
-	for _, tc := range []struct {
-		prompt string
-		size   int
-	}{{"Draw a fox.", 1024}, {"Generate an image of a snowy cabin.", 1024}, {"Make me a logo.", 1024}, {"Paint a blue fox at 2048×2048.", 2048}, {"Illustrate a children's story.", 1024}} {
-		d := e.Route(context.Background(), c, newTurn(t, tc.prompt))
-		if d.Destination != Local || d.SelectedCandidate != config.MingModelID || d.ImageSize() != tc.size {
-			t.Fatalf("%q: %+v", tc.prompt, d)
-		}
+		return Admission{Candidates: candidates, Extension: json.RawMessage(`{"size":1024}`)}, nil
+	}}}
+	if d := e.Route(context.Background(), c, newTurn(t, "Draw a fox.")); d.Destination != Local || d.SelectedCandidate != config.MingModelID || d.ImageSize() != 1024 {
+		t.Fatalf("ready worker: %+v", d)
 	}
 	prev := n
-	e.Available = func(string, config.Model) bool { return false }
+	ready = false
 	if d := e.Route(context.Background(), c, newTurn(t, "Draw a fox.")); d.Destination != Provider || n != prev {
 		t.Fatal("unavailable worker routed or triggered evaluation")
 	}
@@ -156,7 +155,14 @@ func imageDecision(t *testing.T, prompt string) Decision {
 	e := New(workVote(func(_ context.Context, _ config.Model, w []config.WorkType, _ string, _ bool) (config.WorkScores, error) {
 		return config.WorkScores{Matches: map[string]float64{w[0].ID: .98}}, nil
 	}))
-	e.Available = func(string, config.Model) bool { return true }
+	// The images admitter's extension, as TestImagesAdmit pins it.
+	size := `{"size":1024}`
+	if strings.Contains(prompt, "2048") {
+		size = `{"size":2048}`
+	}
+	e.Admitters = map[string]Admitter{config.ImageGeneration: fakeAdmitter{fn: func(_ bool, candidates []string) (Admission, error) {
+		return Admission{Candidates: candidates, Extension: json.RawMessage(size)}, nil
+	}}}
 	d := e.Route(context.Background(), c, newTurn(t, prompt))
 	if d.Destination != Local || d.SelectedCandidate != config.MingModelID {
 		t.Fatalf("%q did not route to the image worker: %+v", prompt, d)
@@ -214,7 +220,6 @@ func TestTextDecisionHasNoImagesExtension(t *testing.T) {
 	e := New(workVote(func(_ context.Context, _ config.Model, w []config.WorkType, _ string, _ bool) (config.WorkScores, error) {
 		return config.WorkScores{Matches: map[string]float64{w[0].ID: .98}}, nil
 	}))
-	e.Available = func(string, config.Model) bool { return true }
 	d := e.Route(context.Background(), c, newTurn(t, "Translate hello into German."))
 	if d.Destination != Local || d.WorkType != "translate" {
 		t.Fatalf("text decision %+v", d)

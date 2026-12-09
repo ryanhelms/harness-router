@@ -30,7 +30,7 @@ func TestLiveImageWorkType(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := router.New(client)
-	e.Available = func(id string, _ config.Model) bool { return id == config.MingModelID }
+	e.Admitters = router.Admitters(func(id string) bool { return id == config.MingModelID })
 	for _, tc := range []struct{ prompt, action string }{
 		{"Draw a fox reading a book.", router.Local},
 		{"Create a square launch poster with OPEN STUDIO in bold lettering.", router.Local},

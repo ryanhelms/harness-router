@@ -61,9 +61,8 @@ func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
 	cli := egress.NewForHome(home)
 	queue := media.New(home)
 	engine := router.New(cli)
-	engine.Available = func(id string, m config.Model) bool {
-		return m.Capability() != config.ImageGeneration || queue.ReadyFor(id)
-	}
+	// Admitters that run turns check this server's worker queue.
+	engine.Admitters = router.Admitters(queue.ReadyFor)
 	console := ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home).WithExecution(engine, queue, token)
 	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, Media: queue, capabilities: newCapabilities(), Token: token, Home: home, contexts: map[string]Workspace{}}
 }

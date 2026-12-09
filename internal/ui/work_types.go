@@ -135,7 +135,7 @@ func (s *Server) serveWorkTypes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		engine := router.New(s.engine.Client)
-		engine.Available = s.engine.Available
+		engine.Admitters = s.engine.Admitters
 		d := engine.Route(r.Context(), candidate, turn)
 		writeJSON(w, map[string]any{"destination": d.Destination, "work_type": d.WorkType, "model": d.SelectedCandidate, "decision_model": d.DecisionBackend, "reason": d.Reason, "confidence": d.Confidence, "leading_scores": d.LeadingScores, "eligible_models": append([]string{}, d.EligibleModels...)})
 	}
