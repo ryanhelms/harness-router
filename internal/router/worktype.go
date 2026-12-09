@@ -128,7 +128,7 @@ func (e *Engine) dynamicWork(ctx context.Context, c *config.Config, r *ir.Reques
 					continue
 				}
 				if preview && e.Available == nil {
-					d.WorkerReadiness = "unknown"
+					_ = d.MergeImagesExtension(map[string]any{"worker_readiness": "unknown"})
 				}
 			}
 			if e.Available != nil && !e.Available(v.Model, m) {
@@ -153,7 +153,7 @@ func (e *Engine) dynamicWork(ctx context.Context, c *config.Config, r *ir.Reques
 	}
 	if preview {
 		d.Destination, d.Reason = Pending, "Work type decision required"
-		if d.WorkerReadiness == "unknown" {
+		if d.WorkerReadiness() == "unknown" {
 			d.Reason = "Eligible image candidate; worker readiness and decision pending"
 		}
 		return d
@@ -282,7 +282,7 @@ func (e *Engine) dynamicWork(ctx context.Context, c *config.Config, r *ir.Reques
 				d.Chain = slices.DeleteFunc(d.Chain, supports)
 				d.EligibleModels = slices.DeleteFunc(d.EligibleModels, supports)
 			}
-			d.ImageSize = size
+			_ = d.MergeImagesExtension(map[string]any{"size": size})
 		}
 		return d
 	}

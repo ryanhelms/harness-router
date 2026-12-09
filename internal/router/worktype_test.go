@@ -7,6 +7,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/config/configtest"
 	"github.com/ryanhelms/harness-router/internal/egress"
+	"github.com/ryanhelms/harness-router/internal/telemetry"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -103,7 +104,7 @@ func TestImageWorkTypesRejectUnsupportedAndMetaTasksBeforeVoting(t *testing.T) {
 		size   int
 	}{{"Draw a fox.", 1024}, {"Generate an image of a snowy cabin.", 1024}, {"Make me a logo.", 1024}, {"Paint a blue fox at 2048×2048.", 2048}, {"Illustrate a children's story.", 1024}} {
 		d := e.Route(context.Background(), c, newTurn(t, tc.prompt))
-		if d.Destination != Local || d.SelectedCandidate != config.MingModelID || d.ImageSize != tc.size {
+		if d.Destination != Local || d.SelectedCandidate != config.MingModelID || d.ImageSize() != tc.size {
 			t.Fatalf("%q: %+v", tc.prompt, d)
 		}
 	}
@@ -143,5 +144,86 @@ func TestWorkTypePrivacyAndDecisionDeadline(t *testing.T) {
 	c.WorkTypes[0].PositiveExamples = []string{"api_key = example-secret-123456"}
 	if d = e.Route(context.Background(), c, newTurn(t, "Translate my poem.")); d.Destination != Provider || calls != 1 {
 		t.Fatal("private example escaped to remote voter", d)
+	}
+}
+
+func imageDecision(t *testing.T, prompt string) Decision {
+	t.Helper()
+	configtest.RegisterImageFixtures(t)
+	c := nativeConfig()
+	c.Models[config.MingModelID] = config.MingModel()
+	c.WorkTypes = []config.WorkType{{ID: "art", Name: "Art", Description: "Create an illustration", Capability: config.ImageGeneration, Enabled: true, Candidates: []config.WorkCandidate{{Model: config.MingModelID}}}}
+	e := New(workVote(func(_ context.Context, _ config.Model, w []config.WorkType, _ string, _ bool) (config.WorkScores, error) {
+		return config.WorkScores{Matches: map[string]float64{w[0].ID: .98}}, nil
+	}))
+	e.Available = func(string, config.Model) bool { return true }
+	d := e.Route(context.Background(), c, newTurn(t, prompt))
+	if d.Destination != Local || d.SelectedCandidate != config.MingModelID {
+		t.Fatalf("%q did not route to the image worker: %+v", prompt, d)
+	}
+	return d
+}
+
+func TestImagesExtensionOnDecision(t *testing.T) {
+	d := imageDecision(t, "Paint a blue fox at 2048×2048.")
+	if raw := string(d.Extensions["images"]); raw != `{"size":2048}` {
+		t.Fatalf("images extension %q", raw)
+	}
+	// queueImage reads the size through this getter.
+	if d.ImageSize() != 2048 || d.WorkerReadiness() != "" {
+		t.Fatalf("getters: size %d, readiness %q", d.ImageSize(), d.WorkerReadiness())
+	}
+	// Merging keeps the keys already in the object and leaves copies alone.
+	original := d
+	if err := d.MergeImagesExtension(map[string]any{"job_id": "j-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if raw := string(d.Extensions["images"]); raw != `{"job_id":"j-1","size":2048}` {
+		t.Fatalf("merged extension %q", raw)
+	}
+	if raw := string(original.Extensions["images"]); raw != `{"size":2048}` {
+		t.Fatalf("merge changed a copy: %q", raw)
+	}
+	// Telemetry sanitizes extensions at record time; the images object survives.
+	kept, dropped := telemetry.SanitizeExtensions(d.Extensions)
+	if len(dropped) != 0 || string(kept["images"]) != `{"job_id":"j-1","size":2048}` {
+		t.Fatalf("sanitized %v, dropped %v", kept, dropped)
+	}
+}
+
+func TestDecisionJSONKeepsImageKeys(t *testing.T) {
+	d := imageDecision(t, "Draw a fox.")
+	d.Extensions["images"] = json.RawMessage(`{"size":1024,"worker_readiness":"unknown"}`)
+	for _, v := range []any{d, &d} {
+		b, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]any
+		if err := json.Unmarshal(b, &got); err != nil {
+			t.Fatal(err)
+		}
+		if got["image_size"] != float64(1024) || got["worker_readiness"] != "unknown" || got["destination"] != Local || got["selected_candidate"] != config.MingModelID {
+			t.Fatalf("decision JSON %s", b)
+		}
+	}
+}
+
+func TestTextDecisionHasNoImagesExtension(t *testing.T) {
+	c := workFixture()
+	e := New(workVote(func(_ context.Context, _ config.Model, w []config.WorkType, _ string, _ bool) (config.WorkScores, error) {
+		return config.WorkScores{Matches: map[string]float64{w[0].ID: .98}}, nil
+	}))
+	e.Available = func(string, config.Model) bool { return true }
+	d := e.Route(context.Background(), c, newTurn(t, "Translate hello into German."))
+	if d.Destination != Local || d.WorkType != "translate" {
+		t.Fatalf("text decision %+v", d)
+	}
+	if _, ok := d.Extensions["images"]; ok || d.ImageSize() != 0 || d.WorkerReadiness() != "" {
+		t.Fatalf("text decision carries images data: %+v", d)
+	}
+	b, err := json.Marshal(d)
+	if err != nil || strings.Contains(string(b), "image_size") || strings.Contains(string(b), "worker_readiness") || strings.Contains(string(b), `"images"`) {
+		t.Fatalf("text decision JSON %s (%v)", b, err)
 	}
 }

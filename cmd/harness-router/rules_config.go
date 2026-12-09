@@ -96,7 +96,7 @@ func runRules(args []string, in io.Reader, out io.Writer) error {
 					break
 				}
 			}
-			result["decision"] = map[string]any{"stage": d.Stage, "destination": d.Destination, "private": d.Private, "matched_rule": matched, "eligible_models": d.EligibleModels, "worker_readiness": d.WorkerReadiness, "reason": d.Reason}
+			result["decision"] = map[string]any{"stage": d.Stage, "destination": d.Destination, "private": d.Private, "matched_rule": matched, "eligible_models": d.EligibleModels, "worker_readiness": d.WorkerReadiness(), "reason": d.Reason}
 		}
 		return reply(result)
 	}

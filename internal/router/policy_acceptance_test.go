@@ -34,13 +34,13 @@ func TestWorkerPreviewRegistryAndOutputIntent(t *testing.T) {
 	}{{"Make a 1024 px logo legible at 32 px", 1024}, {"Design a 512 px logo", 512}, {"Draw a logo", 1024}} {
 		turn := newTurn(t, tc.p)
 		p := PreviewRules(c, turn)
-		if p.Destination != Pending || p.WorkerReadiness != "unknown" || p.DecisionBackend != "" || !slices.Contains(p.EligibleModels, third.ID) {
+		if p.Destination != Pending || p.WorkerReadiness() != "unknown" || p.DecisionBackend != "" || !slices.Contains(p.EligibleModels, third.ID) {
 			t.Errorf("preview %q: %+v", tc.p, p)
 		}
 		e := New(voter)
 		e.Available = func(string, config.Model) bool { return true }
 		d := e.Route(context.Background(), c, turn)
-		if d.ImageSize != tc.n || d.SelectedCandidate != third.ID {
+		if d.ImageSize() != tc.n || d.SelectedCandidate != third.ID {
 			t.Errorf("%q: %+v", tc.p, d)
 		}
 	}
