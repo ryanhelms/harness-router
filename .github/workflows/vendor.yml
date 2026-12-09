@@ -1,0 +1,19 @@
+name: Vendor
+
+# On each push to main, open a pull request in ryanhelms/marketplace that
+# deploys the thin wrapper when the plugin version changed.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  vendor:
+    uses: ryanhelms/marketplace/.github/workflows/vendor.yml@main
+    with:
+      plugin-path: .
+    secrets:
+      marketplace-token: ${{ secrets.MARKETPLACE_TOKEN }}
