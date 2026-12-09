@@ -145,15 +145,18 @@ func (c *credentials) session(r *http.Request) (session, bool) {
 }
 
 type Server struct {
-	engine     *router.Engine
-	media      *media.Manager
-	receiptKey []byte
-	routing    *config.Store
-	home       string
-	devRoot    string
-	store      *telemetry.Store
-	timeoutMS  func() int
-	auth       credentials
+	engine    *router.Engine
+	media     *media.Manager
+	routing   *config.Store
+	home      string
+	devRoot   string
+	store     *telemetry.Store
+	timeoutMS func() int
+	auth      credentials
+
+	mu           sync.RWMutex
+	receiptToken string            // the router token; receipt keys derive from it
+	panels       map[string]*Panel // by plugin ID
 }
 
 func New(store *telemetry.Store, timeoutMS func() int) *Server {
@@ -169,10 +172,9 @@ func (s *Server) WithRouting(store *config.Store, home string) *Server {
 // WithExecution shares the daemon's model availability and its workspace-scoped image queue.
 func (s *Server) WithExecution(engine *router.Engine, queue *media.Manager, token string) *Server {
 	s.engine, s.media = engine, queue
-	if token != "" {
-		digest := sha256.Sum256([]byte("harness-router/job-receipt/v1\x00" + token))
-		s.receiptKey = digest[:]
-	}
+	s.mu.Lock()
+	s.receiptToken = token
+	s.mu.Unlock()
 	return s
 }
 
@@ -182,7 +184,7 @@ func Handles(p string) bool {
 	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/jobs.js", "/operations.js", "/job.html", "/_router/ui/exchange", "/_router/dev/revision":
 		return true
 	}
-	return strings.HasPrefix(p, "/api/")
+	return strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/plugins/")
 }
 
 var ErrInvalidWorkspace = errors.New("cwd must be an existing absolute directory")
@@ -287,7 +289,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.stream(w, r, f, session.Expires)
 		}
 
+	case "/api/plugins":
+		s.servePanelList(w, r)
 	default:
+		if strings.HasPrefix(r.URL.Path, "/plugins/") {
+			s.servePanelAsset(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/plugins/") {
+			s.servePanelAPI(w, r)
+			return
+		}
 		if r.URL.Path == "/api/jobs" || strings.HasPrefix(r.URL.Path, "/api/jobs/") {
 			s.serveJobs(w, r)
 			return

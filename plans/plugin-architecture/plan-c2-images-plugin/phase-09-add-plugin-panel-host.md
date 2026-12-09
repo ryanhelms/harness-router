@@ -1,7 +1,7 @@
 ---
 phase: 9
 title: "add-plugin-panel-host"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [6]  # also C1 Phase 11
