@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:harness-router:schema:0.1:common",
+  "description": "Golden input: every keyword and shape codegen supports.",
+  "$defs": {
+    "SchemaVersion": {
+      "description": "A string const.",
+      "type": "string",
+      "const": "0.1"
+    },
+    "Name": {
+      "description": "A string with a pattern and length bounds.",
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 8,
+      "pattern": "^[a-z][a-z0-9-]{0,62}$"
+    },
+    "Color": {
+      "description": "A string enum. Its values carry dashes and underscores.",
+      "type": "string",
+      "enum": ["red", "light-blue", "dark_green", "private"]
+    },
+    "Mode": {
+      "description": "A second enum that shares the value private with Color.",
+      "type": "string",
+      "enum": ["private", "public"]
+    },
+    "Colors": {
+      "description": "An array of a named type.",
+      "type": "array",
+      "maxItems": 3,
+      "items": { "$ref": "#/$defs/Color" }
+    },
+    "Count": {
+      "description": "An integer with bounds.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 600000
+    },
+    "Ratio": {
+      "description": "A number with bounds.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1.5
+    },
+    "Flag": {
+      "type": "boolean"
+    },
+    "Any": {
+      "description": "Any JSON value."
+    },
+    "Bag": {
+      "description": "An open map from string to any JSON value.",
+      "type": "object"
+    },
+    "Empty": {
+      "description": "An object with no fields.",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "Thing": {
+      "description": "A closed object with required and optional fields of every shape.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "#/$defs/Name" },
+        "version": { "$ref": "#/$defs/SchemaVersion" },
+        "color": {
+          "$ref": "#/$defs/Color",
+          "description": "A ref with its own description."
+        },
+        "shade": {
+          "description": "An inline enum.",
+          "type": "string",
+          "enum": ["pale", "deep"]
+        },
+        "tags": {
+          "description": "An inline array of inline strings.",
+          "type": "array",
+          "maxItems": 2,
+          "items": { "type": "string", "maxLength": 4 }
+        },
+        "size": {
+          "description": "An inline object.",
+          "type": "object",
+          "properties": {
+            "w": { "type": "integer", "minimum": 0, "maximum": 4096 },
+            "h": { "type": "integer", "minimum": 0, "maximum": 4096 }
+          },
+          "required": ["w"],
+          "additionalProperties": false
+        },
+        "count": { "$ref": "#/$defs/Count" },
+        "ratio": {
+          "type": "number",
+          "minimum": -1,
+          "maximum": 1
+        },
+        "level": {
+          "type": "integer",
+          "const": 3
+        },
+        "on": { "type": "boolean" },
+        "payload": { "$ref": "#/$defs/Any" },
+        "raw": {
+          "description": "An inline value with no type."
+        },
+        "parts": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string", "maxLength": 64, "pattern": "^[a-z:/.]{1,64}$" }
+            },
+            "required": ["url"],
+            "additionalProperties": false
+          }
+        },
+        "colors": { "$ref": "#/$defs/Colors" },
+        "meta": { "$ref": "#/$defs/Bag" },
+        "empty": { "$ref": "#/$defs/Empty" }
+      },
+      "required": ["id", "version", "tags", "on"],
+      "additionalProperties": false
+    },
+    "Alias": {
+      "description": "A definition that is only a ref.",
+      "$ref": "#/$defs/Thing"
+    }
+  }
+}
