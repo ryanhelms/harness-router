@@ -110,16 +110,6 @@ func RestoreGeneratorCatalog(s GeneratorCatalog) {
 	generators.generatorCatalog = next
 }
 
-// init registers the reserved first-party generator models until C2
-// Phase 11 moves their registration behind the images plugin's build tag.
-func init() {
-	for _, id := range []string{MingModelID, Flux3ModelID} {
-		if err := RegisterGeneratorModel(reservedGenerators[id]); err != nil {
-			panic(err)
-		}
-	}
-}
-
 // RegisterGeneratorModel adds a linked plugin's generator model. Registering
 // an identical descriptor again is a no-op; a different descriptor for a known
 // ID, a kernel protocol or a protocol with another capability is rejected.

@@ -1,7 +1,7 @@
 ---
 phase: 11
 title: "wire-images-into-cli"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: [10]

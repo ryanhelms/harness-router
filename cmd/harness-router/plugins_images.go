@@ -21,14 +21,15 @@ import (
 )
 
 // init registers the images plugin's generator models with the kernel
-// catalog and links the images plugin into the binary. config.init()
-// registers the same descriptors until C2 Phase 11, so the registration is
-// a no-op; a descriptor that differs from a reserved one panics.
+// catalog and links the images plugin into the binary. It is the only
+// registration of ming and flux3: a build with -tags no_images has none,
+// and its image models load as unavailable. A descriptor that differs from
+// a reserved one panics.
 //
 // CLI commands load config in their own process, without the loader, so
-// init also sets the describer, admitter and voter hint they use (C2
-// Phase 11 wires them per command). The daemon replaces all three from the
-// loaded images plugin, or clears them when plugins: disables it.
+// init also sets the describer, admitter and voter hint they use. The
+// daemon replaces all three from the loaded images plugin, or clears them
+// when plugins: disables it.
 func init() {
 	for _, w := range media.LocalWorkers() {
 		if err := config.RegisterGeneratorModel(imageGeneratorModel(w)); err != nil {
