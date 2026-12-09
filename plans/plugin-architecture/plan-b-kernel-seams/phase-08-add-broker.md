@@ -1,7 +1,7 @@
 ---
 phase: 8
 title: "add-broker"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [7]

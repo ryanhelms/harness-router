@@ -1,7 +1,7 @@
 ---
 phase: 4
 title: "wire-store-and-setup-to-backend"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [3]
