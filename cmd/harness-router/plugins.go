@@ -27,13 +27,30 @@ var errNoBackend = errors.New("no configuration backend: nothing provides " + ke
 // init registers the images plugin's generator models with the kernel
 // catalog. config.init() registers the same descriptors until C2 Phase 11,
 // so this is a no-op; a descriptor that differs from a reserved one panics.
+// The images plugin also describes its models, sizes included, for
+// work-type summaries.
 func init() {
 	for _, w := range media.LocalWorkers() {
 		if err := config.RegisterGeneratorModel(imageGeneratorModel(w)); err != nil {
 			panic(fmt.Errorf("register %s: %w", w.ID, err))
 		}
 	}
+	config.SetImageDescriber(describeImageWorker)
 	linkImagesAdmission()
+}
+
+// describeImageWorker describes a worker the images plugin can run.
+func describeImageWorker(id string) (config.ImageDescription, bool) {
+	w, ok := media.Worker(id)
+	if !ok {
+		return config.ImageDescription{}, false
+	}
+	return imageDescription(w), true
+}
+
+// imageDescription is the summary's image_worker for an images worker.
+func imageDescription(w media.WorkerCapability) config.ImageDescription {
+	return config.ImageDescription{Version: w.Version, ID: w.ID, Protocol: w.Protocol, WireModel: w.WireModel, Sizes: w.SquareSizes}
 }
 
 // linkImagesAdmission sets the images plugin's admit and voter hint for

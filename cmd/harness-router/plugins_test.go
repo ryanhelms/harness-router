@@ -227,7 +227,7 @@ func TestImagesDescriptorsMatchKernelCatalog(t *testing.T) {
 		if g, ok := config.RegisteredGeneratorModel(w.ID); !ok || g != imageGeneratorModel(w) {
 			t.Fatalf("%s: catalog has %v %+v, images has %+v", w.ID, ok, g, imageGeneratorModel(w))
 		}
-		if c, ok := config.ImageWorker(w.ID); !ok || !reflect.DeepEqual(c, config.ImageWorkerCapability(w)) {
+		if c, ok := config.DescribeImage(w.ID); !ok || !reflect.DeepEqual(*c, imageDescription(w)) {
 			t.Fatalf("%s: catalog worker %v %+v, images worker %+v", w.ID, ok, c, w)
 		}
 	}

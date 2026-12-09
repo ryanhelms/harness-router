@@ -434,7 +434,7 @@ func registerFakeImageWorkersOnce() {
 		} {
 			// media.RegisterWorker no longer registers the model with the
 			// kernel catalog; the fake registers in both.
-			if err := config.RegisterImageWorker(config.ImageWorkerCapability(c)); err != nil {
+			if err := config.RegisterGeneratorModel(imageGeneratorModel(c)); err != nil {
 				panic(err)
 			}
 			if err := media.RegisterWorker(c, fakeImage); err != nil {
