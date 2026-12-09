@@ -38,3 +38,47 @@ _Captured during plan on 2026-12-08_
 - **Always:** add tests; refactor inside files a phase names; run `make test` before declaring a phase done.
 - **Ask first:** creating or changing visibility of a GitHub repository; pushing branches or tags; publishing releases or packages; changing `vendor/checksums.json`, `.mcp.json` or `vendor/release-url.txt`; editing the marketplace's `plugins/harness-router` directory; new Go dependencies.
 - **Never:** delete or move existing `harness-router-0.1.x` releases or tags; commit secrets; merge pull requests; weaken a privacy or fail-closed check to make a test pass.
+
+## Plan D decisions (proposed, Plan D — 2026-12-08)
+_Captured while planning D1–D4. Each is proposed until its phase merges; the open ones need the user's answer first._
+
+### Proposed
+- **Signing key (proposed, Plan D)** - D creates no release key and has no `plugin sign`. Until a key exists, private sidecars are pinned like third-party plugins: every out-of-process plugin loads at the third-party tier with a user SHA-256 pin. This meets Plan D's entry criterion.
+- **Third-party never gets private data (proposed, Plan D)** - two independent gates: the loader refuses `prompt.private` for the third-party tier, and the broker refuses the `private` label to that tier whatever its grants or locality (D1 Phase 1). The process host adds a third. `LocalVerified` therefore matters for private-tier code (images' workers) and is informational for third-party plugins. This narrows the design's "sandbox-verified local plugins may receive private turns".
+- **Local-only counts as private (proposed, Plan D)** - a turn whose work-type metadata matches the credential pattern carries the `private` label to voters, so shadow and live plugin voters never see it.
+- **Kernel keeps the verdict checks (proposed, Plan D)** - range, NaN, confidence floor and the `verdictDirective` refusal run in kernel code for every voter, model or plugin (D1 Phase 4).
+- **Shadow mode is off the hot path (proposed, Plan D)** - shadow calls start after the live decision, through a bounded queue that drops when full; shadow results are stored without prompt text.
+- **Trust records are local (proposed, Plan D)** - `installed.json`, `rollout.json` and verify receipts live under `<home>/plugins/` (mode 0600), never in the pluggable policy backend, so a remote store cannot install, grant or promote code.
+- **Process plugins contribute only `voter.v1` in D (proposed, Plan D)** - third-party generators, panels and operations wait for Plan E: a generator's output reaches the user, so shadow mode cannot protect it.
+- **Registration snapshot (proposed, Plan D)** - install records the plugin's `register` result; `Register` replays it and starts nothing; a process whose live registration differs is refused.
+- **NDJSON framing (proposed, Plan D)** - JSON-RPC 2.0, one message per line, 1 MiB frame limit, no batches or notifications in 0.1; one codec in `sdk/go/rpc` for kernel and plugin.
+- **Every third-party process is file-confined (proposed, Plan D)** - whatever locality it claims, a plugin process writes only a scratch directory outside the router home and cannot read the router home (macOS profile rules; Linux Landlock through `x/sys/unix`). Without it a plugin could promote itself in `rollout.json`, add grants, forge a verify receipt or read the router token (D2 Phase 7). Plugin changes need a restart; `reload` re-reads only `rollout.json`.
+- **Linux sandbox is seccomp (proposed, Plan D)** - the router re-executes itself as a shim that sets `NO_NEW_PRIVS` and a filter denying `socket(2)` and `io_uring_*`, with an architecture check (amd64, arm64). Rejected: user and network namespaces (Ubuntu 24.04 restricts them for unprivileged users, as on GitHub Actions); Landlock network rules (TCP only). Other systems and architectures fail closed to `network`.
+- **Locality only from a probe (proposed, Plan D)** - `LocalVerified` needs a `sandbox.Verification` from a probe run through the same launcher and profile bytes; a manifest claim only asks for the sandbox. On macOS the kernel appends `(deny network*)` as the last rule of every profile, images' editable `.sb` files included.
+- **Images verified, not asserted (proposed, Plan D)** - supersedes "Images is trusted with private turns by assertion" when D3 Phase 5 merges. If the worker sandbox fails the probe, private image turns block; ordinary image turns are unchanged. In-process images code may not spawn processes or open connections except through the kernel (boundary test).
+- **Limits come from the shim (proposed, Plan D)** - CPU, open files, file size and (Linux only) address space; plus a restart budget of 3 failures in 10 minutes, then quarantine.
+- **Revocation list is embedded (proposed, Plan D)** - `revoked.json` ships in the binary (pins now, keys reserved); no network fetch; a new revocation needs a router release.
+- **Zero-dependency SDKs (proposed, Plan D)** - TypeScript ships JavaScript ES modules with generated and hand-written `.d.ts`, tested with `node:test`; Python is standard library only, tested with `unittest`. Build and publish tools are ask-first and only in the publish phases.
+
+### Open (the user decides; the plans use the default)
+- **Live voter order** - default: a promoted plugin voter runs after the configured decision models, so it decides only when they give no valid answer. Alternative: before them, in its workspace only.
+- **Budget split** - default: a live plugin voter counts in the `left/(len(voters)-i)` split like a decision model. Alternative: a fixed slice for plugin voters.
+- **Promotion and the setup fingerprint** - default: promotion does not relock routing (consistent with "`plugins:` stays out of `setupFingerprint`"); it needs a passing `plugin verify` for the same pin. Alternative: a live non-internal voter joins the fingerprint and needs `setup verify`.
+- **Numbers on the wire** - default: integers have no fraction and stay within ±(2^53 − 1); `1.0` and `true` are not integers (Go and Python reject; JavaScript cases are `host_checked`). Alternative: accept `1.0` everywhere and change Go.
+- **SDK versioning** - default: `voter.v1`, `rpc`, `serve` and `labels` are additive within schema 0.1 (`sdk/go` v0.1.x). Alternative: schema 0.2 and `sdk/go/v0.2.0`. Moot if C2 Phase 15 has not tagged yet.
+- **No confinement, no third-party plugins** - default: where file confinement is unavailable (Windows, Linux without Landlock), third-party plugins do not start. Alternative: start them unconfined with a `doctor` warning, accepting that the D gates then hold only against honest plugins.
+- **TypeScript source** - default: JavaScript with `.d.ts`, no dependencies. Alternative: `.ts` sources, which need `typescript` as an ask-first dev dependency.
+
+### Deferred items from Plans C1 and C2, and where they went
+| Item | Plan D disposition |
+|---|---|
+| `serve.Run`; `Host.State` over the protocol | D2 Phases 2–3 |
+| Process conformance runner `plugin conformance -- <cmd>` | D4 Phase 2 |
+| Broker size limits | D2 Phase 3, for process frames; in-process calls still pass Go values |
+| Workspace for process plugins | D2 Phase 3: a call with `workspace-path` never reaches a plugin without `workspace.read`; `voter.v1` has no path; `host.workspace` waits for Plan E |
+| Label table in one place | D1 Phase 9 (`sdk/conformance/v0.1/labels.json`, `sdk/go/labels`) |
+| Python `fullmatch`; integer `1.0` | D4 Phases 1 and 6 |
+| Typed broker helpers | Plan E: no D plugin calls another plugin's slot |
+| Third-party generators in ingress with `sdk.Envelope` | Plan E (see above) |
+| Remote panel asset fetch | Plan E: process plugins contribute no panels in D |
+| Routing `kernel.privacy`, `.adapter`, `.intent`, `.rules.matcher`, `.observe` through slots | Plan E; D routes only `kernel.decision.voter` |
