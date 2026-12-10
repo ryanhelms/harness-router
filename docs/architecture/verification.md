@@ -1,3 +1,15 @@
+---
+type: Reference
+title: Verification & Benchmarks
+description: Release verification logs, Go race & acceptance suites, latency and RSS measurements, and reproducible check commands.
+status: stable
+tags: [verification, benchmarks, performance, testing]
+generated:
+  by: plugin-forge/0.4.0
+  at: "2026-12-10T21:30:00Z"
+stale_after: "2027-06-10T00:00:00Z"
+---
+
 # Harness Router verification
 
 ## 0.1.2 release
@@ -102,3 +114,5 @@ The cold-start probe requires a host where the machine singleton is available. O
 ```sh
 python3 scripts/measure-process.py bin/linux-arm64/harness-router --cold-executable
 ```
+
+See also [Plugin Architecture](plugin-architecture.md) and [Harness Router Overview](../getting-started/overview.md).

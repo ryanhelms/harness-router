@@ -11,6 +11,26 @@
     "customDomain": "harness-router.helms.ai",
     "compatibilityDate": "2026-11-01"
   },
+  "docs": {
+    "format": "okf-0.2",
+    "root": "docs",
+    "mounts": [
+      {
+        "id": "references",
+        "label": "Plugin References",
+        "kind": "markdown-tree",
+        "path": "references"
+      },
+      {
+        "id": "components",
+        "label": "Skills & Commands",
+        "kind": "plugin-components",
+        "skillsPath": "skills"
+      }
+    ],
+    "checkInCi": true,
+    "strictLooseDocs": true
+  },
   "rulebook": {
     "hub": "plugin-rulebook-hub",
     "remote": "https://github.com/ryanhelms/plugin-rulebook-hub.git",

@@ -1,5 +1,7 @@
 # Harness Router
 
+**Documentation:** [harness-router.helms.ai/docs](https://harness-router.helms.ai/docs) · [Knowledge Graph](https://harness-router.helms.ai/docs/graph) · [`/llms.txt`](https://harness-router.helms.ai/llms.txt)
+
 Harness Router keeps ordinary requests in the calling harness, using its existing provider, selected model and login. A native prompt hook can intercept a standalone task for a local model when an enabled rule matches and a decision model confirms the work fits. The router runs as a single process on loopback.
 
 From this directory on macOS or Linux:

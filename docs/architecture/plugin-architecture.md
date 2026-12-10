@@ -1,3 +1,15 @@
+---
+type: Architecture
+title: Plugin Architecture
+description: Proposed locked kernel, sealed/extend/replace slot contracts, sandboxed third-party plugins, pluggable config stores, and schema-first SDKs.
+status: draft
+tags: [architecture, plugins, sdk, slots, security]
+generated:
+  by: plugin-forge/0.4.0
+  at: "2026-12-10T21:30:00Z"
+stale_after: "2027-06-10T00:00:00Z"
+---
+
 # Plugin architecture
 
 Status: proposed, 2026-12-08. Nothing in this document is implemented yet.
@@ -253,7 +265,7 @@ func main() { serve.Run(myPlugin{}) }
 
 ## Repository move
 
-The plugin directory already supports a standalone source repository: see [Vendoring Harness Router](../references/vendoring.md). Use the thin wrapper. Keep the pinned source submodule as an option for source builds only.
+The plugin directory already supports a standalone source repository: see [Vendoring Harness Router](https://harness-router.helms.ai/docs/references/vendoring). Use the thin wrapper. Keep the pinned source submodule as an option for source builds only.
 
 1. Split with history: `git subtree split --prefix=plugins/harness-router`, then push to `ryanhelms/harness-router`.
 2. Rename the module from `github.com/ryanhelms/marketplace/plugins/harness-router` to `github.com/ryanhelms/harness-router` in `go.mod` and every import.
@@ -295,3 +307,5 @@ Each phase is one or more pull requests with no unplanned behaviour change. The 
 - The router stays on loopback. A shared team gateway needs its own design.
 - Nothing runs between the prompt hook and the kernel. The path `native-hook.sh` → pinned binary stays internal.
 - No third-party Go code runs inside the router process.
+
+See also [Verification & Benchmarks](verification.md) and [Harness Router Overview](../getting-started/overview.md).
