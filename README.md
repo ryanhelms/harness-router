@@ -2,7 +2,20 @@
 
 Harness Router keeps ordinary requests in the calling harness, using its existing provider, selected model and login. A native prompt hook can intercept a standalone task for a local model when an enabled rule matches and a decision model confirms the work fits. The router runs as a single process on loopback.
 
-From this directory on macOS or Linux:
+## Install
+
+```sh
+/plugin install harness-router --marketplace ryanhelms/marketplace
+```
+
+Or via the CLI:
+
+```sh
+claude plugin marketplace add ryanhelms/marketplace
+claude plugin install harness-router@ryanhelms
+```
+
+From the plugin directory on macOS or Linux:
 
 ```sh
 router="$(./scripts/ensure-binary.sh)"
@@ -13,7 +26,7 @@ router="$(./scripts/ensure-binary.sh)"
 "$router" ui
 ```
 
-The marketplace installation and thin archive download the native binary from the pinned GitHub release. Sign in to GitHub CLI with an account that can read `ryanhelms/harness-router`. The bundled archive also works offline.
+The marketplace installation and thin archive download the native binary from the pinned public GitHub release in `ryanhelms/harness-router`. The bundled archive also works offline.
 
 For development from source, run `make build` in this directory and set `router="$PWD/bin/harness-router"` to use the CLI that matches the checkout.
 

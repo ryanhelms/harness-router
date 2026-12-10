@@ -4,6 +4,17 @@
   "author": {
     "name": "ryanhelms"
   },
+  "repository": "https://github.com/ryanhelms/harness-router",
+  "homepage": "https://github.com/ryanhelms/harness-router",
+  "keywords": [
+    "routing",
+    "llm-gateway",
+    "ollama",
+    "claude-code",
+    "codex",
+    "gemini",
+    "mcp"
+  ],
   "skills": "./skills/",
   "hooks": "./hooks/claude-code.json",
   "mcpServers": "./.mcp.json",

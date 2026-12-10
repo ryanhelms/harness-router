@@ -16,4 +16,4 @@ jobs:
     with:
       plugin-path: .
     secrets:
-      marketplace-token: ${{ secrets.MARKETPLACE_TOKEN }}
+      app-private-key: ${{ secrets.APP_PRIVATE_KEY }}
