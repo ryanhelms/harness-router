@@ -1,0 +1,15 @@
+{
+  // Cloudflare Workers Static Assets configuration for harness-router.
+  // Keep account_id out of public repos: CI injects CLOUDFLARE_ACCOUNT_ID via secrets.
+  "name": "harness-router-site",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  "routes": [{ "pattern": "harness-router.helms.ai", "custom_domain": true }],
+  "observability": {
+    "enabled": true
+  }
+}
