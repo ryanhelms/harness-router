@@ -2,8 +2,8 @@
   "name": "harness-router",
   "displayName": "Harness Router",
   "version": "0.2.0",
-  "headline": "Local model routing and multi-harness supervision",
-  "summary": "Intercepts eligible standalone prompts via native hooks and System One decision models on loopback, keeping ordinary work in your harness.",
+  "headline": "Workspace model routing, native session supervision, and multi-harness fan-out",
+  "summary": "Single-process loopback Go router that keeps ordinary turns in your calling harness, offloads eligible standalone tasks via System One decision models (Tev1 / SubQ Snap) or sandboxed Apple Silicon MLX image workers, and supervises Claude Code, Codex, and Antigravity sessions with 44 typed MCP tools.",
   "marketplace": "ryanhelms/marketplace",
   "marketplaceAlias": "ryanhelms",
   "repository": "https://github.com/ryanhelms/harness-router",
@@ -13,68 +13,88 @@
     {
       "id": "claude",
       "label": "Claude Code",
-      "command": "/plugin install harness-router --marketplace ryanhelms/marketplace",
-      "note": "Installs prompt hook, MCP server, and harness-router skill."
+      "command": "/plugin marketplace add ryanhelms/marketplace && /plugin install harness-router@ryanhelms",
+      "note": "Installs UserPromptSubmit/Stop hooks, 44-tool stdio MCP server, and harness-router skill; run ./scripts/ensure-binary.sh once to verify and cache the native binary."
     },
     {
       "id": "codex",
       "label": "OpenAI Codex",
-      "command": "codex plugin marketplace add https://github.com/ryanhelms/marketplace",
-      "note": "Enable harness-router@ryanhelms in /plugins."
+      "command": "codex plugin marketplace add ryanhelms/marketplace && codex plugin add harness-router@ryanhelms",
+      "note": "Installs Codex hooks, 44-tool stdio MCP server, and skill; review and trust the hook in /hooks and bootstrap via ./scripts/ensure-binary.sh."
+    },
+    {
+      "id": "pi",
+      "label": "Pi",
+      "command": "pi install /absolute/path/to/harness-router",
+      "note": "Loads adapters/pi-native.mjs (with media attachment detection) and skills/harness-router/SKILL.md."
     },
     {
       "id": "antigravity",
-      "label": "Google Antigravity",
-      "command": "cp -R plugins/harness-router ~/.gemini/config/plugins/harness-router",
-      "note": "Runs on loopback via single native binary with Ollama or SubQ."
+      "label": "Google Antigravity & Agent Skills",
+      "command": "router=\"$(./scripts/ensure-binary.sh)\" && \"$router\" install-skill",
+      "note": "Installs the standalone portable skill and pinned binary to ~/.agents/skills/harness-router; also supervises Antigravity (agy / gemini-neon) in sandboxed sessions and fan-out."
     }
   ],
   "capabilities": [
     {
       "kind": "mcp",
-      "name": "harness-router",
-      "summary": "Loopback router daemon exposing model routing, workspace rules, and fan-out supervision."
+      "name": "44-tool workspace MCP server",
+      "summary": "Checksum-verified stdio launcher (harness-router mcp) exposing revision-checked config/rules editing, native harness inventory, session control, fan-out, stats, and image jobs."
     },
     {
       "kind": "skill",
       "name": "harness-router",
-      "summary": "Guided calibration, decision model selection (Tev1 / SubQ Snap), and workspace rule attachment."
+      "summary": "Guided System One calibration, workspace rule & work-type tuning, native session orchestration, and portable standalone skill installation via install-skill."
     },
     {
       "kind": "plugin",
-      "name": "Native prompt hook",
-      "summary": "Routes standalone tasks to local Ollama or hosted models when confidence exceeds your threshold."
+      "name": "Provider-first hooks & System One decisions",
+      "summary": "Native UserPromptSubmit hooks keep ordinary turns in your harness while scoring dynamic work types and rules via POST /v1/systemone (Ollama Tev1 or SubQ Snap) with strict local privacy fail-closed rules."
     },
     {
       "kind": "plugin",
-      "name": "System One decisions",
-      "summary": "Scores work types via POST /v1/systemone with ordered fallback models and private-prompt local enforcement."
+      "name": "Multi-harness sessions & fan-out",
+      "summary": "Supervises reconnectable Claude Code, Codex, and sandboxed Antigravity (gemini-neon) sessions in read-only or isolated git worktrees, with parallel fan-out, diff, synthesis, and Agent Bus room status sharing."
     },
     {
       "kind": "plugin",
-      "name": "Live router UI",
-      "summary": "Web dashboard (harness-router ui) for decision model verification, workspace rules, and route testing."
+      "name": "Local Apple Silicon image workers & dashboard",
+      "summary": "Sandboxed MLX image generation (mlx/ming and mlx/flux3-klein) plus a ticket-authenticated, exact-workspace dashboard (harness-router ui) with live SSE traces and rule testing."
     }
   ],
   "quickstart": [
     {
-      "title": "Install from ryanhelms/marketplace",
-      "command": "claude plugin marketplace add ryanhelms/marketplace && claude plugin install harness-router@ryanhelms"
+      "title": "Bootstrap checksum-verified binary",
+      "command": "router=\"$(./scripts/ensure-binary.sh)\""
     },
     {
-      "title": "Configure local Ollama Tev1 decision model",
-      "command": "ollama pull tev1:4b && harness-router setup --provider local --model tev1:4b"
+      "title": "Verify local Ollama Tev1 decision model",
+      "command": "ollama pull tev1:4b && \"$router\" setup --provider local --model tev1:4b"
     },
     {
-      "title": "Start the router daemon and test a route",
-      "command": "harness-router start && harness-router test-route \"Compare two approaches to database locking.\""
+      "title": "Start daemon, test a route, and open workspace dashboard",
+      "command": "\"$router\" start && \"$router\" test-route \"Compare two approaches to database locking.\" && \"$router\" ui"
+    },
+    {
+      "title": "Run a multi-harness fan-out across Claude, Codex, and Gemini Neon",
+      "command": "printf '%s' 'Review error handling in this workspace.' | \"$router\" fanout run --target claude --target codex --target gemini-neon --prompt-stdin"
     }
   ],
   "releases": [
     {
       "version": "0.2.0",
       "date": "2026-12-08",
-      "summary": "System One decision routing (Tev1 / SubQ Snap), loopback daemon, live dashboard, and harness-router.helms.ai."
+      "summary": "Standalone github.com/ryanhelms/harness-router module and tag-driven 6-platform release workflow, Agent Bus 0.5.0 fan-out share pin, and harness-router.helms.ai OKF 0.2 docs portal."
+    },
+    {
+      "version": "0.1.2",
+      "date": "2026-12-08",
+      "summary": "Reconnectable native sessions (Claude, Codex, sandboxed Antigravity), isolated-worktree fan-out with synthesis, 44 MCP tools, dynamic work types, and sandboxed MLX FLUX 3 Klein / Ming image workers."
+    },
+    {
+      "version": "0.1.0",
+      "date": "2026-12-06",
+      "summary": "Initial CGO-free loopback Go daemon, multi-protocol inference gateway (Anthropic, Responses, Chat, Gemini), privacy fail-closed rules, and workspace-scoped live telemetry dashboard."
     }
   ]
 }

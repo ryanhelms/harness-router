@@ -6,13 +6,13 @@ status: draft
 tags: [architecture, plugins, sdk, slots, security]
 generated:
   by: plugin-forge/0.4.0
-  at: "2026-12-10T21:30:00Z"
+  at: "2026-12-10T22:40:00Z"
 stale_after: "2027-06-10T00:00:00Z"
 ---
 
 # Plugin architecture
 
-Status: proposed, 2026-12-08. Nothing in this document is implemented yet.
+Status: proposed RFC, 2026-12-08 (Phase 0—standalone `ryanhelms/harness-router` repository move, Go module rename, CI, and tag-driven 6-platform release workflow—landed in `v0.2.0`; Phases 1–8 remain proposed). For the **implemented `v0.2.0` runtime architecture**, see [Routing, Privacy & Gateway Architecture](routing-and-privacy.md).
 
 This document is for maintainers of Harness Router. It describes how to turn the router into a small locked kernel with an SDK-based plugin system, how to make the configuration store replaceable, and how to move the router and its SDK into their own repository. Read it before starting any of the phases in [Build order](#build-order).
 
@@ -283,7 +283,7 @@ Each phase is one or more pull requests with no unplanned behaviour change. The 
 
 | Phase | Work | Fixes or enables |
 |---|---|---|
-| 0 | Repository move and CI (`make test`, `make dist`, `check-release`) | Independent releases |
+| 0 | Repository move and CI (`make test`, `make dist`, `check-release`) — **landed in `v0.2.0`** | Independent releases |
 | 1 | SDK data types, `Extensions` fields, capability registry | Kernel types stop leaking |
 | 2 | `config.Backend`, `Tx`, file backend; `Watch` replaces polling | Replaceable storage |
 | 3 | Slot registry, broker, configuration-based ordering; latency budget and benchmark | Locking and nesting |
@@ -308,4 +308,4 @@ Each phase is one or more pull requests with no unplanned behaviour change. The 
 - Nothing runs between the prompt hook and the kernel. The path `native-hook.sh` → pinned binary stays internal.
 - No third-party Go code runs inside the router process.
 
-See also [Verification & Benchmarks](verification.md) and [Harness Router Overview](../getting-started/overview.md).
+See also [Routing, Privacy & Gateway Architecture](routing-and-privacy.md), [Verification & Benchmarks](verification.md), [Native Sessions & Multi-Harness Fan-Out](../guides/native-sessions-and-fanout.md), [CLI, MCP Tools & Configuration Reference](../reference/cli-and-mcp.md), and [Harness Router Overview](../getting-started/overview.md).

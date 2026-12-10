@@ -2,6 +2,9 @@
 
 ## 2026-12-10
 
+- Migrated canonical rulebook subscription from `plugin-rulebook-hub` to `ryanhelms/plugin-site-rulebook-hub` (`plugin-full` pack) and wired tracked `.githooks/pre-commit` docs-sync, OKF 0.2, version-parity, and rulebook-drift checks into `site/scripts/` and `site/src/precommit.spec.ts`.
+- Conducted a full code-to-docs audit against `origin/main` (`v0.2.0`): added canonical OKF 0.2 concepts for implemented [Routing, Privacy & Gateway Architecture](architecture/routing-and-privacy.md), [Harness Integration & Local Services](guides/harness-integration.md), [Native Sessions & Multi-Harness Fan-Out](guides/native-sessions-and-fanout.md), and [CLI, MCP Tools & Configuration Reference](reference/cli-and-mcp.md) (all 44 MCP tools and CLI groups).
+- Expanded [Harness Router Overview](getting-started/overview.md), noted Phase 0 completion in [Plugin Architecture (RFC)](architecture/plugin-architecture.md) and `v0.2.0` release verification in [Verification & Benchmarks](architecture/verification.md), refreshed `stale_after` timestamps across all 8 concepts, and updated `site/plugin.site.json` harness commands, capabilities, quickstart, and release history.
 - Converted `VERIFICATION.md`, `design/plugin-architecture.md`, and `brand/README.md` into canonical OKF 0.2 concepts under `docs/` and removed the loose files.
 - Kept runtime `references/*.md` and `skills/harness-router/SKILL.md` untouched and mounted them read-only into `harness-router.helms.ai/docs`.
-- Upgraded `site/` to `@ryanhelms/ui@0.16.0` (`PluginSiteTemplate`) and `@ryanhelms/docs@0.1.0`.
+- Upgraded `site/` to `@ryanhelms/ui@0.16.0` (`PluginSiteTemplate`) and `@ryanhelms/docs@0.2.1`.

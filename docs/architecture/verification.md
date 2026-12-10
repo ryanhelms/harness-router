@@ -6,11 +6,15 @@ status: stable
 tags: [verification, benchmarks, performance, testing]
 generated:
   by: plugin-forge/0.4.0
-  at: "2026-12-10T21:30:00Z"
+  at: "2026-12-10T22:40:00Z"
 stale_after: "2027-06-10T00:00:00Z"
 ---
 
 # Harness Router verification
+
+## 0.2.0 release
+
+The router moved to the standalone `github.com/ryanhelms/harness-router` Go module with dedicated GitHub Actions CI (`.github/workflows/ci.yml` running `make test`, `make dist`, and `make check-release`) and a tag-driven `v<version>` release workflow (`.github/workflows/release.yml`) that rebuilds all six CGO-free targets, verifies committed checksum pins in `vendor/checksums.json` and `.mcp.json`, and publishes both `harness-router-bundle.tar.gz` and `harness-router-thin.tar.gz`. The optional `fanout share` Agent Bus integration was updated to pin Agent Bus `0.5.0` and resolve installed caches via `CODEX_HOME` and `CLAUDE_CONFIG_DIR` (or an operator override in `~/.harness-router/agent-bus-share.json`).
 
 ## 0.1.2 release
 
@@ -115,4 +119,4 @@ The cold-start probe requires a host where the machine singleton is available. O
 python3 scripts/measure-process.py bin/linux-arm64/harness-router --cold-executable
 ```
 
-See also [Plugin Architecture](plugin-architecture.md) and [Harness Router Overview](../getting-started/overview.md).
+See also [Routing, Privacy & Gateway Architecture](routing-and-privacy.md), [Plugin Architecture (RFC)](plugin-architecture.md), [Harness Integration & Local Services](../guides/harness-integration.md), [Native Sessions & Multi-Harness Fan-Out](../guides/native-sessions-and-fanout.md), [CLI, MCP Tools & Configuration Reference](../reference/cli-and-mcp.md), and [Harness Router Overview](../getting-started/overview.md).

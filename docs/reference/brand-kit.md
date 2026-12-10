@@ -6,7 +6,7 @@ status: stable
 tags: [brand, design, icons, typography]
 generated:
   by: plugin-forge/0.4.0
-  at: "2026-12-10T21:30:00Z"
+  at: "2026-12-10T22:40:00Z"
 stale_after: "2027-06-10T00:00:00Z"
 ---
 
@@ -65,4 +65,4 @@ The font files match the upstream Google Fonts snapshot. [Source tree](https://g
 
 The logo uses its own vector lettering. For an image that serves as the product label, use the alternative text “Harness Router.” If the adjacent text already names the product, use an empty alternative for the decorative logo.
 
-See also [Harness Router Overview](../getting-started/overview.md).
+See also [Harness Router Overview](../getting-started/overview.md) and [CLI, MCP Tools & Configuration Reference](cli-and-mcp.md).
