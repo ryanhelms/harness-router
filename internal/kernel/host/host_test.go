@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -26,6 +27,7 @@ import (
 	"github.com/ryanhelms/harness-router/sdk/go/contract/generatev1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/imageworkerv1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/operationv1"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/voterv1"
 	"github.com/ryanhelms/harness-router/sdk/go/data/datav1"
 	"github.com/ryanhelms/harness-router/sdk/go/wire"
 )
@@ -841,5 +843,116 @@ func TestConfigDecode(t *testing.T) {
 	}
 	if err := decode(`{"size":1} {}`, &v); err == nil {
 		t.Fatal("trailing data accepted")
+	}
+}
+
+// voter is a voter.v1 implementation.
+type voter struct{}
+
+func (voter) Describe(context.Context, voterv1.DescribeRequest) (voterv1.DescribeReply, error) {
+	return voterv1.DescribeReply{Name: "Test voter", Questions: []voterv1.Question{voterv1.QuestionConfirmRule, voterv1.QuestionScoreWorkTypes}}, nil
+}
+
+func (voter) ConfirmRule(context.Context, voterv1.ConfirmRuleRequest) (voterv1.ConfirmRuleReply, error) {
+	return voterv1.ConfirmRuleReply{Decision: voterv1.DecisionProvider, Confidence: 0.75}, nil
+}
+
+func (voter) ScoreWorkTypes(_ context.Context, req voterv1.ScoreWorkTypesRequest) (voterv1.ScoreWorkTypesReply, error) {
+	matches := []voterv1.Match{}
+	for _, w := range req.WorkTypes {
+		matches = append(matches, voterv1.Match{WorkType: w.ID, Probability: 0.5})
+	}
+	return voterv1.ScoreWorkTypesReply{Matches: matches}, nil
+}
+
+// The kernel host accepts a voter.v1 contribution to kernel.decision.voter
+// and refuses one to kernel.generate.
+func TestVoterContributionAccepted(t *testing.T) {
+	entry := loader.Entry{ID: "votes", Tier: slots.ThirdParty, Grants: []slots.Grant{broker.PromptRead}}
+	p := &plugin{id: "votes", register: func(r sdk.Registrar) error { return voterv1.Slot.Contribute(r, voter{}) }}
+	l := load(t, kernelEntry(), host.Entry(entry, p, host.Env{Home: t.TempDir()}))
+
+	cs := l.Registry.Contributions(kernelslots.DecisionVoter)
+	if len(cs) != 1 || cs[0].Plugin != "votes" {
+		t.Fatalf("kernel.decision.voter contributions = %+v", cs)
+	}
+	kernel, _ := l.Client(slots.Kernel)
+	ctx := ctxTimeout(t)
+	for _, tc := range []struct {
+		method string
+		req    any
+		check  func(any) bool
+	}{
+		{"describe", voterv1.DescribeRequest{}, func(v any) bool {
+			r, ok := v.(voterv1.DescribeReply)
+			return ok && len(r.Questions) == 2
+		}},
+		{"confirm_rule", voterv1.ConfirmRuleRequest{Rule: voterv1.Rule{Name: "r", Keywords: []string{}, Target: "local"}, LatestHuman: "hi"}, func(v any) bool {
+			r, ok := v.(voterv1.ConfirmRuleReply)
+			return ok && r.Decision == voterv1.DecisionProvider && r.Confidence == 0.75
+		}},
+		{"score_work_types", voterv1.ScoreWorkTypesRequest{WorkTypes: []voterv1.WorkType{{ID: "docs", Name: "Docs", Description: "Docs."}}, Prompt: "hi"}, func(v any) bool {
+			r, ok := v.(voterv1.ScoreWorkTypesReply)
+			return ok && len(r.Matches) == 1 && r.Matches[0].WorkType == "docs"
+		}},
+	} {
+		r, err := kernel.CallPlugin(ctx, kernelslots.DecisionVoter, "votes", []broker.Label{broker.Prompt}, envelope(tc.method, tc.req))
+		if err == nil {
+			err = r.Err
+		}
+		if err != nil {
+			t.Fatalf("%s: %v", tc.method, err)
+		}
+		if !tc.check(r.Value) {
+			t.Errorf("%s reply = %#v", tc.method, r.Value)
+		}
+	}
+
+	wrong := &plugin{id: "votes", register: func(r sdk.Registrar) error {
+		return sdk.SlotOf[voterv1.Voter](kernelslots.Generate).Contribute(r, voter{})
+	}}
+	if _, err := loader.Load([]loader.Entry{kernelEntry(), host.Entry(entry, wrong, host.Env{Home: t.TempDir()})}, config.Plugins{}); err == nil {
+		t.Fatal("voter.v1 contribution to kernel.generate loaded")
+	}
+}
+
+// No voter.v1 request, at any depth, has a field that could carry a
+// workspace path.
+func TestVoterContractHasNoPathField(t *testing.T) {
+	requests := []any{voterv1.DescribeRequest{}, voterv1.ConfirmRuleRequest{}, voterv1.ScoreWorkTypesRequest{}}
+	if methods := voterv1.Contract.Methods(); len(methods) != len(requests) {
+		t.Fatalf("voter.v1 methods = %v; add each request type to this test", methods)
+	}
+	forbidden := []string{"cwd", "workspace", "path"}
+	fields := 0
+	seen := map[reflect.Type]bool{}
+	var walk func(t reflect.Type, at string)
+	walk = func(rt reflect.Type, at string) {
+		for rt.Kind() == reflect.Pointer || rt.Kind() == reflect.Slice || rt.Kind() == reflect.Array || rt.Kind() == reflect.Map {
+			rt = rt.Elem()
+		}
+		if rt.Kind() != reflect.Struct || seen[rt] {
+			return
+		}
+		seen[rt] = true
+		for i := range rt.NumField() {
+			f := rt.Field(i)
+			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+			if name == "" {
+				name = f.Name
+			}
+			fields++
+			if slices.Contains(forbidden, strings.ToLower(name)) {
+				t.Errorf("%s.%s has JSON name %q", at, f.Name, name)
+			}
+			walk(f.Type, at+"."+f.Name)
+		}
+	}
+	for _, r := range requests {
+		rt := reflect.TypeOf(r)
+		walk(rt, rt.Name())
+	}
+	if fields == 0 {
+		t.Fatal("no request fields checked")
 	}
 }

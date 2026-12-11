@@ -1569,6 +1569,784 @@
           }
         ]
       }
+    ],
+    "voter.v1": [
+      {
+        "method": "describe",
+        "direction": "request",
+        "type": "DescribeRequest",
+        "cases": [
+          {
+            "name": "voter describe request",
+            "valid": true,
+            "value": {}
+          },
+          {
+            "name": "voter describe request with an unknown field",
+            "valid": false,
+            "value": {
+              "verbose": true
+            }
+          }
+        ]
+      },
+      {
+        "method": "describe",
+        "direction": "reply",
+        "type": "DescribeReply",
+        "cases": [
+          {
+            "name": "voter answering both questions",
+            "valid": true,
+            "value": {
+              "name": "Keyword voter",
+              "questions": [
+                "confirm_rule",
+                "score_work_types"
+              ]
+            }
+          },
+          {
+            "name": "voter answering only rule confirmation",
+            "valid": true,
+            "value": {
+              "name": "Rule voter",
+              "questions": [
+                "confirm_rule"
+              ]
+            }
+          },
+          {
+            "name": "voter describe reply without name",
+            "valid": false,
+            "value": {
+              "questions": [
+                "confirm_rule",
+                "score_work_types"
+              ]
+            }
+          },
+          {
+            "name": "voter describe reply without questions",
+            "valid": false,
+            "value": {
+              "name": "Keyword voter"
+            }
+          },
+          {
+            "name": "voter with an empty name",
+            "valid": false,
+            "value": {
+              "name": "",
+              "questions": [
+                "confirm_rule",
+                "score_work_types"
+              ]
+            }
+          },
+          {
+            "name": "voter with an unknown question",
+            "valid": false,
+            "value": {
+              "name": "Keyword voter",
+              "questions": [
+                "pick_model"
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "method": "confirm_rule",
+        "direction": "request",
+        "type": "ConfirmRuleRequest",
+        "cases": [
+          {
+            "name": "confirm a keyword rule",
+            "valid": true,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "confirm a rule for any harness without keywords",
+            "valid": true,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "",
+                "workspace_matched": false,
+                "keywords": [],
+                "target": "local-writer"
+              },
+              "latest_human": ""
+            }
+          },
+          {
+            "name": "confirm request without rule",
+            "valid": false,
+            "value": {
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "confirm request without latest_human",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              }
+            }
+          },
+          {
+            "name": "rule without workspace_matched",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "rule without target",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ]
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "rule without name",
+            "valid": false,
+            "value": {
+              "rule": {
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "rule without harness",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "rule without keywords",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "rule carrying a workspace path",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer",
+                "workspace": "/Users/me/project"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "confirm request carrying a cwd",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool.",
+              "cwd": "/Users/me/project"
+            }
+          },
+          {
+            "name": "confirm request carrying earlier conversation",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool.",
+              "messages": [
+                {
+                  "role": "user",
+                  "content": "hi"
+                }
+              ]
+            }
+          },
+          {
+            "name": "rule with too many keywords",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "k0",
+                  "k1",
+                  "k2",
+                  "k3",
+                  "k4",
+                  "k5",
+                  "k6",
+                  "k7",
+                  "k8",
+                  "k9",
+                  "k10",
+                  "k11",
+                  "k12",
+                  "k13",
+                  "k14",
+                  "k15",
+                  "k16",
+                  "k17",
+                  "k18",
+                  "k19",
+                  "k20",
+                  "k21",
+                  "k22",
+                  "k23",
+                  "k24",
+                  "k25",
+                  "k26",
+                  "k27",
+                  "k28",
+                  "k29",
+                  "k30",
+                  "k31",
+                  "k32"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          }
+        ]
+      },
+      {
+        "method": "confirm_rule",
+        "direction": "reply",
+        "type": "ConfirmRuleReply",
+        "cases": [
+          {
+            "name": "confident local verdict",
+            "valid": true,
+            "value": {
+              "decision": "local",
+              "confidence": 0.9
+            }
+          },
+          {
+            "name": "provider verdict at confidence 0",
+            "valid": true,
+            "value": {
+              "decision": "provider",
+              "confidence": 0
+            }
+          },
+          {
+            "name": "local verdict at confidence 1",
+            "valid": true,
+            "value": {
+              "decision": "local",
+              "confidence": 1
+            }
+          },
+          {
+            "name": "verdict without decision",
+            "valid": false,
+            "value": {
+              "confidence": 0.5
+            }
+          },
+          {
+            "name": "verdict without confidence",
+            "valid": false,
+            "value": {
+              "decision": "local"
+            }
+          },
+          {
+            "name": "confidence above 1",
+            "valid": false,
+            "value": {
+              "decision": "local",
+              "confidence": 1.5
+            }
+          },
+          {
+            "name": "confidence below 0",
+            "valid": false,
+            "value": {
+              "decision": "provider",
+              "confidence": -0.1
+            }
+          },
+          {
+            "name": "decision outside the enum",
+            "valid": false,
+            "value": {
+              "decision": "block",
+              "confidence": 0.9
+            }
+          },
+          {
+            "name": "confidence as a string",
+            "valid": false,
+            "value": {
+              "decision": "local",
+              "confidence": "0.9"
+            }
+          }
+        ]
+      },
+      {
+        "method": "score_work_types",
+        "direction": "request",
+        "type": "ScoreWorkTypesRequest",
+        "cases": [
+          {
+            "name": "score two work types",
+            "valid": true,
+            "value": {
+              "work_types": [
+                {
+                  "id": "docs",
+                  "name": "Documentation",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                },
+                {
+                  "id": "image_art",
+                  "name": "Images",
+                  "description": "Generating a picture."
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
+            "name": "score no work types",
+            "valid": true,
+            "value": {
+              "work_types": [],
+              "prompt": "hello"
+            }
+          },
+          {
+            "name": "score request without work_types",
+            "valid": false,
+            "value": {
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
+            "name": "score request without prompt",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "id": "docs",
+                  "name": "Documentation",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                },
+                {
+                  "id": "image_art",
+                  "name": "Images",
+                  "description": "Generating a picture."
+                }
+              ]
+            }
+          },
+          {
+            "name": "work type with a bad ID",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "id": "Docs!",
+                  "name": "Documentation",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
+            "name": "work type without description",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "id": "docs",
+                  "name": "Documentation",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
+            "name": "work type without id",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "name": "Documentation",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
+            "name": "work type without name",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "id": "docs",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
+            "name": "work type naming a candidate model",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "id": "docs",
+                  "name": "Documentation",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ],
+                  "candidates": [
+                    {
+                      "model": "qwen",
+                      "preference": "long"
+                    }
+                  ]
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
+            "name": "score request carrying a workspace",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "id": "docs",
+                  "name": "Documentation",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                },
+                {
+                  "id": "image_art",
+                  "name": "Images",
+                  "description": "Generating a picture."
+                }
+              ],
+              "prompt": "Write a README for this CLI.",
+              "workspace": "/Users/me/project"
+            }
+          },
+          {
+            "name": "too many preferences",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "id": "docs",
+                  "name": "Documentation",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "p0",
+                    "p1",
+                    "p2",
+                    "p3",
+                    "p4",
+                    "p5",
+                    "p6",
+                    "p7",
+                    "p8"
+                  ]
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          }
+        ]
+      },
+      {
+        "method": "score_work_types",
+        "direction": "reply",
+        "type": "ScoreWorkTypesReply",
+        "cases": [
+          {
+            "name": "two matches",
+            "valid": true,
+            "value": {
+              "matches": [
+                {
+                  "work_type": "docs",
+                  "probability": 0.8
+                },
+                {
+                  "work_type": "image_art",
+                  "probability": 0.05
+                }
+              ]
+            }
+          },
+          {
+            "name": "no matches",
+            "valid": true,
+            "value": {
+              "matches": []
+            }
+          },
+          {
+            "name": "score reply without matches",
+            "valid": false,
+            "value": {}
+          },
+          {
+            "name": "match key that is not a work-type ID",
+            "valid": false,
+            "value": {
+              "matches": [
+                {
+                  "work_type": "Docs Work",
+                  "probability": 0.8
+                }
+              ]
+            }
+          },
+          {
+            "name": "match key with a path",
+            "valid": false,
+            "value": {
+              "matches": [
+                {
+                  "work_type": "docs/../x",
+                  "probability": 0.8
+                }
+              ]
+            }
+          },
+          {
+            "name": "match probability above 1",
+            "valid": false,
+            "value": {
+              "matches": [
+                {
+                  "work_type": "docs",
+                  "probability": 1.5
+                }
+              ]
+            }
+          },
+          {
+            "name": "match probability below 0",
+            "valid": false,
+            "value": {
+              "matches": [
+                {
+                  "work_type": "docs",
+                  "probability": -0.5
+                }
+              ]
+            }
+          },
+          {
+            "name": "match without probability",
+            "valid": false,
+            "value": {
+              "matches": [
+                {
+                  "work_type": "docs"
+                }
+              ]
+            }
+          },
+          {
+            "name": "match without work_type",
+            "valid": false,
+            "value": {
+              "matches": [
+                {
+                  "probability": 0.8
+                }
+              ]
+            }
+          },
+          {
+            "name": "matches as an object keyed by ID",
+            "valid": false,
+            "value": {
+              "matches": {
+                "docs": 0.8
+              }
+            }
+          }
+        ]
+      }
     ]
   }
 }
