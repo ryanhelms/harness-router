@@ -26,6 +26,8 @@ import (
 // More are answered unavailable.
 const maxInflight = 16
 
+var errClosed = errors.New("rpc: peer closed")
+
 // maxMessage is the longest Error message, in runes (common#/$defs/Error).
 const maxMessage = 1024
 
@@ -87,7 +89,7 @@ type Peer struct {
 	r      *bufio.Reader
 	closer []io.Closer
 	w      io.Writer
-	wmu    sync.Mutex
+	out    chan []byte // encoded frames for the writer goroutine
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -109,6 +111,7 @@ func NewPeer(r io.Reader, w io.Writer) *Peer {
 	p := &Peer{
 		r:        bufio.NewReader(r),
 		w:        w,
+		out:      make(chan []byte),
 		ctx:      ctx,
 		cancel:   cancel,
 		pending:  map[int64]chan reply{},
@@ -121,6 +124,7 @@ func NewPeer(r io.Reader, w io.Writer) *Peer {
 		}
 	}
 	go p.readLoop()
+	go p.writeLoop()
 	return p
 }
 
@@ -173,13 +177,19 @@ func (p *Peer) Call(ctx context.Context, method string, params, result any) erro
 	p.pending[id] = ch
 	p.mu.Unlock()
 
-	err := p.send(message{kind: kindRequest, ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: raw})
+	b, err := encodeFrame(message{kind: kindRequest, ID: json.RawMessage(strconv.FormatInt(id, 10)), Method: method, Params: raw}, maxFrame)
 	if err != nil {
 		p.forget(id)
-		if errors.Is(err, errFrameTooLarge) {
-			return failure(wire.ErrorCodeInvalidRequest, "request exceeds the frame limit")
-		}
-		return failure(wire.ErrorCodeUnavailable, "write failed")
+		return failure(wire.ErrorCodeInvalidRequest, "request exceeds the frame limit")
+	}
+	select {
+	case p.out <- b:
+	case <-ctx.Done():
+		p.forget(id)
+		return ctxFailure(ctx.Err())
+	case <-p.ctx.Done():
+		p.forget(id)
+		return failure(wire.ErrorCodeUnavailable, "peer closed")
 	}
 	select {
 	case rep := <-ch:
@@ -238,19 +248,34 @@ func (p *Peer) forget(id int64) {
 	p.mu.Unlock()
 }
 
-// send writes one frame. A write error closes the peer.
+// writeLoop writes queued frames in order. A write error closes the peer.
+func (p *Peer) writeLoop() {
+	for {
+		select {
+		case b := <-p.out:
+			if _, err := p.w.Write(b); err != nil {
+				p.shutdown()
+				return
+			}
+		case <-p.ctx.Done():
+			return
+		}
+	}
+}
+
+// send queues one frame for the writer. It refuses a frame over the limit
+// and gives up when the peer closes.
 func (p *Peer) send(m message) error {
 	b, err := encodeFrame(m, maxFrame)
 	if err != nil {
 		return err
 	}
-	p.wmu.Lock()
-	_, err = p.w.Write(b)
-	p.wmu.Unlock()
-	if err != nil {
-		p.shutdown()
+	select {
+	case p.out <- b:
+		return nil
+	case <-p.ctx.Done():
+		return errClosed
 	}
-	return err
 }
 
 func (p *Peer) sendError(id json.RawMessage, code wire.ErrorCode, msg string) {

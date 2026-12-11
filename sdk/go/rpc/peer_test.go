@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -500,4 +501,57 @@ func TestPeerInflightLimit(t *testing.T) {
 		r.recv()
 	}
 	r.echoCheck(1)
+}
+
+func pendingCount(p *Peer) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.pending)
+}
+
+// signalWriter reports each Write as it starts.
+type signalWriter struct {
+	io.WriteCloser
+	entered chan string
+}
+
+func (w signalWriter) Write(b []byte) (int, error) {
+	w.entered <- string(b)
+	return w.WriteCloser.Write(b)
+}
+
+// TestPeerCallDeadlineWhileWriteBlocked: when the far end stops reading, a
+// call still ends at its deadline, and a call that never got to write sends
+// nothing later.
+func TestPeerCallDeadlineWhileWriteBlocked(t *testing.T) {
+	pr, rw := io.Pipe()
+	rr, pw := io.Pipe()
+	entered := make(chan string, 16)
+	p := NewPeer(pr, signalWriter{pw, entered})
+	t.Cleanup(func() { p.Close(); rw.Close(); rr.Close() })
+	r := &raw{t: t, r: bufio.NewReader(rr), w: rw}
+	p.Handle("echo", echo)
+
+	// The first call's frame is stuck in Write: nobody reads.
+	d1 := callAsync(p, context.Background(), "first", nil)
+	if f := <-entered; !strings.Contains(f, `"first"`) {
+		t.Fatalf("first write was %s", f)
+	}
+	ctx := &expiringCtx{Context: context.Background(), done: make(chan struct{})}
+	d2 := callAsync(p, ctx, "second", nil)
+	for pendingCount(p) < 2 { // the second call is past its ctx check
+		runtime.Gosched()
+	}
+	close(ctx.done)
+	if code := codeOf(t, <-d2); code != wire.ErrorCodeDeadline {
+		t.Fatalf("second: code %s, want deadline", code)
+	}
+	if m := r.recv(); string(m["method"]) != `"first"` {
+		t.Fatalf("got %v, want the first call", m)
+	}
+	r.echoCheck(1) // the second call's frame was never written
+	p.Close()
+	if code := codeOf(t, <-d1); code != wire.ErrorCodeUnavailable {
+		t.Fatalf("first: code %s, want unavailable", code)
+	}
 }
