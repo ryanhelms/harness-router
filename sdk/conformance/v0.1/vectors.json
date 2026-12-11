@@ -1748,6 +1748,51 @@
             }
           },
           {
+            "name": "rule without name",
+            "valid": false,
+            "value": {
+              "rule": {
+                "harness": "codex",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "rule without harness",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "workspace_matched": true,
+                "keywords": [
+                  "write docs",
+                  "draft a readme"
+                ],
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
+            "name": "rule without keywords",
+            "valid": false,
+            "value": {
+              "rule": {
+                "name": "Docs to local",
+                "harness": "codex",
+                "workspace_matched": true,
+                "target": "local-writer"
+              },
+              "latest_human": "Please draft a README for this tool."
+            }
+          },
+          {
             "name": "rule carrying a workspace path",
             "valid": false,
             "value": {
@@ -2054,6 +2099,50 @@
             }
           },
           {
+            "name": "work type without id",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "name": "Documentation",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
+            "name": "work type without name",
+            "valid": false,
+            "value": {
+              "work_types": [
+                {
+                  "id": "docs",
+                  "description": "Writing or editing prose documentation.",
+                  "positive_examples": [
+                    "Write a README"
+                  ],
+                  "negative_examples": [
+                    "Fix this failing test"
+                  ],
+                  "preferences": [
+                    "Prefers long documents"
+                  ]
+                }
+              ],
+              "prompt": "Write a README for this CLI."
+            }
+          },
+          {
             "name": "work type naming a candidate model",
             "valid": false,
             "value": {
@@ -2232,6 +2321,17 @@
               "matches": [
                 {
                   "work_type": "docs"
+                }
+              ]
+            }
+          },
+          {
+            "name": "match without work_type",
+            "valid": false,
+            "value": {
+              "matches": [
+                {
+                  "probability": 0.8
                 }
               ]
             }
