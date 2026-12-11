@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "close-private-to-third-party"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: []

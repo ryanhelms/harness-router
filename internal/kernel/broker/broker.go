@@ -183,7 +183,7 @@ func (b *Broker) check(ctx context.Context, caller, slotID string, labels []Labe
 		return refuse(fmt.Errorf("%w: slot %s", slots.ErrUnknown, slotID))
 	}
 	carried := union(spec.Labels, labels, inherited)
-	if l, ok := holdsAll(caller, p.Grants, p.Locality, carried); !ok {
+	if l, ok := holdsAll(caller, p.Tier, p.Grants, p.Locality, carried); !ok {
 		return refuse(fmt.Errorf("%w: caller %s does not hold %s", ErrLabelDenied, caller, l))
 	}
 	cs := b.reg.Contributions(slotID)
@@ -218,7 +218,7 @@ func (b *Broker) deliver(ctx context.Context, c *call, i int, req any) Reply {
 func (b *Broker) run(ctx context.Context, c *call, i int, req any) (Reply, Outcome) {
 	con := c.cs[i]
 	r := Reply{Plugin: con.Plugin}
-	if l, ok := holdsAll(con.Plugin, con.Grants, con.Locality, c.carried); !ok {
+	if l, ok := holdsAll(con.Plugin, con.Tier, con.Grants, con.Locality, c.carried); !ok {
 		r.Err = fmt.Errorf("%w: %s does not hold %s for %s", ErrLabelDenied, con.Plugin, l, con.Slot)
 		return r, OutcomeLabelDenied
 	}

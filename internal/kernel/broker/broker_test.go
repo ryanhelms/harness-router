@@ -96,9 +96,9 @@ func replyOf(t *testing.T, replies []Reply, plugin string) Reply {
 func TestPrivateCallRefusedWithoutGrantOrLocalVerified(t *testing.T) {
 	var c calls
 	b := newSetup(t,
-		slots.Plugin{ID: "nogrant", Tier: slots.ThirdParty, Grants: []Grant{PromptRead}, Locality: LocalVerified},
-		slots.Plugin{ID: "network", Tier: slots.ThirdParty, Grants: []Grant{PromptRead, PromptPrivate}, Locality: Network},
-		slots.Plugin{ID: "local", Tier: slots.ThirdParty, Grants: []Grant{PromptRead, PromptPrivate}, Locality: LocalVerified},
+		slots.Plugin{ID: "nogrant", Tier: slots.Private, Grants: []Grant{PromptRead}, Locality: LocalVerified},
+		slots.Plugin{ID: "network", Tier: slots.Private, Grants: []Grant{PromptRead, PromptPrivate}, Locality: Network},
+		slots.Plugin{ID: "local", Tier: slots.Private, Grants: []Grant{PromptRead, PromptPrivate}, Locality: LocalVerified},
 	).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
 		contribute("nogrant", "kernel.voter", 1, c.handler("nogrant", "a")).
 		contribute("network", "kernel.voter", 2, c.handler("network", "b")).
@@ -120,6 +120,75 @@ func TestPrivateCallRefusedWithoutGrantOrLocalVerified(t *testing.T) {
 	if r := replyOf(t, replies, "local"); r.Err != nil || r.Value != "c" {
 		t.Errorf("local: got %+v, want value c", r)
 	}
+}
+
+// TestThirdPartyNeverPrivateBroker adds plugins straight to the registry,
+// past the loader's gate: the broker alone must refuse private data to the
+// third-party tier, whatever its grants and locality.
+func TestThirdPartyNeverPrivateBroker(t *testing.T) {
+	all := []Grant{PromptRead, PromptPrivate, WorkspaceRead}
+
+	t.Run("contributor", func(t *testing.T) {
+		var c calls
+		b := newSetup(t,
+			slots.Plugin{ID: "third", Tier: slots.ThirdParty, Grants: all, Locality: LocalVerified},
+			slots.Plugin{ID: "trusted", Tier: slots.Private, Grants: all, Locality: LocalVerified},
+		).declare(slots.Kernel, slots.SlotSpec{ID: "kernel.voter", Openness: slots.Extend}).
+			contribute("third", "kernel.voter", 1, c.handler("third", "a")).
+			contribute("trusted", "kernel.voter", 2, c.handler("trusted", "b")).
+			broker()
+
+		replies, err := b.Call(context.Background(), slots.Kernel, "kernel.voter", []Label{Private}, "req")
+		if err != nil {
+			t.Fatalf("Call: %v", err)
+		}
+		if r := replyOf(t, replies, "third"); !errors.Is(r.Err, ErrLabelDenied) || r.Value != nil {
+			t.Errorf("third: got %+v, want ErrLabelDenied and no value", r)
+		}
+		r, err := b.CallPlugin(context.Background(), slots.Kernel, "kernel.voter", "third", []Label{Private}, "req")
+		if err != nil || !errors.Is(r.Err, ErrLabelDenied) || r.Value != nil {
+			t.Errorf("CallPlugin third: got %+v, %v; want ErrLabelDenied and no value", r, err)
+		}
+		if c.did("third") {
+			t.Error("third: handler ran; private data reached the third-party tier")
+		}
+		// A private-tier plugin with the same grants and locality still
+		// receives private data.
+		if r := replyOf(t, replies, "trusted"); r.Err != nil || r.Value != "b" {
+			t.Errorf("trusted: got %+v, want value b", r)
+		}
+	})
+
+	t.Run("caller", func(t *testing.T) {
+		var c calls
+		b := newSetup(t,
+			slots.Plugin{ID: "third", Tier: slots.ThirdParty, Grants: all, Locality: LocalVerified},
+			slots.Plugin{ID: "trusted", Tier: slots.Private, Grants: all, Locality: LocalVerified, Requires: []string{"third"}},
+		).declare("third", slots.SlotSpec{ID: "third.open", Openness: slots.Extend}).
+			declare("third", slots.SlotSpec{ID: "third.private", Openness: slots.Extend, Labels: []Label{Private}}).
+			contribute("trusted", "third.open", 1, c.handler("trusted", "a")).
+			contribute("trusted", "third.private", 1, c.handler("trusted", "b")).
+			broker()
+
+		// The caller passes private itself, or the slot declares it.
+		for _, tc := range []struct {
+			slot   string
+			labels []Label
+		}{
+			{"third.open", []Label{Private}},
+			{"third.private", nil},
+		} {
+			if replies, err := b.Call(context.Background(), "third", tc.slot, tc.labels, "req"); !errors.Is(err, ErrLabelDenied) || replies != nil {
+				t.Errorf("Call %s: got %+v, %v; want ErrLabelDenied", tc.slot, replies, err)
+			}
+			if r, err := b.CallPlugin(context.Background(), "third", tc.slot, "trusted", tc.labels, "req"); !errors.Is(err, ErrLabelDenied) || r.Value != nil {
+				t.Errorf("CallPlugin %s: got %+v, %v; want ErrLabelDenied", tc.slot, r, err)
+			}
+		}
+		if c.did("trusted") {
+			t.Error("trusted: handler ran for a private call from the third-party tier")
+		}
+	})
 }
 
 func TestPromptCallRefusedWithoutPromptRead(t *testing.T) {

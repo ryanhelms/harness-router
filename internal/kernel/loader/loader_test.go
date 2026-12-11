@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ryanhelms/harness-router/internal/config"
@@ -113,6 +114,36 @@ func TestEntryChecks(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestThirdPartyNeverPrivateLoader checks the loader's gate on its own: a
+// third-party entry that lists prompt.private never loads, whatever its
+// other grants and locality.
+func TestThirdPartyNeverPrivateLoader(t *testing.T) {
+	cases := []struct {
+		name   string
+		grants []slots.Grant
+	}{
+		{"alone", []slots.Grant{broker.PromptPrivate}},
+		{"with every grant", []slots.Grant{broker.PromptRead, broker.PromptPrivate, broker.WorkspaceRead}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			l, err := Load([]Entry{
+				{ID: "trusted", Tier: slots.Private, Grants: []slots.Grant{broker.PromptRead, broker.PromptPrivate}, Locality: slots.LocalVerified, Register: noop},
+				{ID: "acme", Tier: slots.ThirdParty, Grants: c.grants, Register: noop},
+			}, config.Plugins{})
+			if err == nil {
+				l.Close()
+				t.Fatal("Load succeeded; a third-party entry holds prompt.private")
+			}
+			if !strings.Contains(err.Error(), "acme") || !strings.Contains(err.Error(), string(broker.PromptPrivate)) {
+				t.Fatalf("Load error %q does not name the plugin and the grant", err)
+			}
+		})
+	}
+	// The same entry without prompt.private loads.
+	load(t, []Entry{{ID: "acme", Tier: slots.ThirdParty, Grants: []slots.Grant{broker.PromptRead, broker.WorkspaceRead}, Register: noop}}, config.Plugins{})
 }
 
 // orderEntries links a then b, each contributing to kernel.x, which the
