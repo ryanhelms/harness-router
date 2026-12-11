@@ -1,7 +1,7 @@
 ---
 phase: 14
 title: "prove-images-optional"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: [11, 13]  # also C1 Phase 10
