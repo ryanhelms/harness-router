@@ -68,8 +68,13 @@ func TestJobAliases(t *testing.T) {
 	if status, raw := s.dashboardGet(t, "/api/jobs"); status != 200 || !strings.Contains(string(raw), id) {
 		t.Fatalf("dashboard job list %d %s", status, raw)
 	}
-	if status, raw := s.dashboardGet(t, "/api/plugins"); status != 200 || !strings.Contains(string(raw), `"element":"images-jobs"`) {
+	if status, raw := s.dashboardGet(t, "/api/plugins"); status != 200 || !strings.Contains(string(raw), `"element":"images-jobs"`) || !strings.Contains(string(raw), `"module":"/plugins/images/jobs.js"`) {
 		t.Fatalf("panel list %d %s", status, raw)
+	}
+
+	// routing.html hosts the panel from that module (internal/ui TestRoutingHostsImagesJobs).
+	if status, raw := s.do(t, http.MethodGet, "/plugins/images/jobs.js", nil, nil); status != 200 || !strings.Contains(string(raw), "customElements.define('images-jobs'") {
+		t.Fatalf("panel module %d", status)
 	}
 
 	// With images disabled, nothing serves jobs.

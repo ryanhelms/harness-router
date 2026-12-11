@@ -127,7 +127,7 @@
     });
   }
 
-  // ---------- work types and jobs: modules owned by work-types.js and jobs.js ----------
+  // ---------- work types and jobs: work-types.js and the images panel's jobs.js ----------
   // Both are optional: a missing or throwing module never blocks this editor.
 
   function workTypesApi() {
@@ -160,14 +160,36 @@
     if (!wtBusy()) wtLoad();
   }
 
-  function jobsStart() {
-    const j = window.RouterJobs;
-    if (!j || typeof j.start !== 'function') return;
+  // ---------- image jobs panel ----------
+  // The jobs list is the images plugin's <images-jobs>. The section shows
+  // only when GET /api/plugins lists that panel; without it the section stays
+  // hidden and nothing else is requested.
+  let jobsState = 'idle'; // idle | loading | started
+  async function jobsStart() {
+    const section = $('workspace-jobs');
+    if (!section || jobsState !== 'idle') return;
+    jobsState = 'loading';
+    let listed = false;
     try {
-      const p = j.start(authedFetch);
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    } catch { /* the jobs list reports its own failures */ }
+      const r = await authedFetch('/api/plugins', { cache: 'no-store' });
+      const data = r && r.ok ? await r.json() : null;
+      const list = data && Array.isArray(data.panels) ? data.panels : [];
+      listed = list.some((p) => p && p.plugin === 'images' && p.element === 'images-jobs' && p.module === '/plugins/images/jobs.js');
+    } catch { /* no panel list: leave the section hidden */ }
+    if (!listed) { jobsState = 'idle'; return; }
+    jobsState = 'started';
+    const node = document.createElement('images-jobs');
+    section.append(node);
+    section.hidden = false;
+    const script = document.createElement('script');
+    script.type = 'module';
+    script.src = '/plugins/images/jobs.js';
+    document.head.append(script);
+    customElements.whenDefined('images-jobs').then(() => {
+      try { node.start(authedFetch); } catch { /* the jobs list reports its own failures */ }
+    });
   }
+  // ---------- end image jobs panel ----------
 
   // The catalog the work-types module last advertised, or null when none was
   // (older gateway, or the module is absent): only then are work type IDs

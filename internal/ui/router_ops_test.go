@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"go/parser"
 	gotoken "go/token"
 	"io/fs"
@@ -77,11 +78,13 @@ func TestRouterOpsWithoutJobs(t *testing.T) {
 	if Handles("/jobs.js") || slices.Contains(developmentFiles, "jobs.js") || slices.Contains(developmentFiles, "job.html") {
 		t.Error("jobs.js or job.html is still a kernel asset")
 	}
-	routing := get("/routing.html").Body.String()
-	for page, html := range map[string]string{"index.html": index, "routing.html": routing} {
-		if strings.Contains(html, "jobs.js") || strings.Contains(html, "Image jobs") || strings.Contains(html, "workspace-jobs") {
-			t.Errorf("%s still has the image jobs list", page)
-		}
+	if strings.Contains(index, "jobs.js") || strings.Contains(index, "Image jobs") || strings.Contains(index, "workspace-jobs") {
+		t.Error("index.html still has the image jobs list")
+	}
+	// routing.html keeps a hidden Image jobs section that routing.js fills
+	// from the images panel (TestRoutingHostsImagesJobs).
+	if strings.Contains(get("/routing.html").Body.String(), "jobs.js") {
+		t.Error("routing.html loads jobs.js itself")
 	}
 
 	t.Run("node", func(t *testing.T) {
@@ -139,6 +142,99 @@ func TestUIDoesNotImportPlugins(t *testing.T) {
 		for _, spec := range f.Imports {
 			if strings.Contains(spec.Path.Value, "/internal/plugins/") {
 				t.Errorf("%s imports %s", name, spec.Path.Value)
+			}
+		}
+	}
+}
+
+// TestRoutingHostsImagesJobs: the work-types page shows its Image jobs
+// section, hosting the images panel's <images-jobs>, only when
+// /api/plugins lists that panel. Without it the section stays hidden and
+// the page requests nothing else.
+func TestRoutingHostsImagesJobs(t *testing.T) {
+	s := New(nil, nil)
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/routing.html", nil))
+	if !strings.Contains(w.Body.String(), `<section id="workspace-jobs" class="block" aria-labelledby="h-workspace-jobs" hidden>`) {
+		t.Fatal("routing.html has no hidden Image jobs section")
+	}
+	src, err := assets.ReadFile("public/routing.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const begin, end = "// ---------- image jobs panel ----------", "// ---------- end image jobs panel ----------"
+	i, j := strings.Index(string(src), begin), strings.Index(string(src), end)
+	if i < 0 || j < i {
+		t.Fatal("routing.js has no image jobs panel block")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
+	dir := t.TempDir()
+	block := filepath.Join(dir, "jobs-block.js")
+	if err := os.WriteFile(block, src[i:j], 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Run routing.js's block against a fake page for each /api/plugins answer.
+	script := `
+const fs = require('fs'), vm = require('vm');
+const block = fs.readFileSync(process.argv[1], 'utf8');
+async function run(answer) {
+  const requests = [], scripts = [], started = [];
+  const section = { hidden: true, children: [], append(n) { this.children.push(n); } };
+  const document = {
+    createElement: (tag) => ({ tag, start(f) { started.push(f); } }),
+    head: { append: (s) => scripts.push(s.src + ' ' + s.type) },
+  };
+  let define;
+  const customElements = { whenDefined: (name) => new Promise((r) => { define = () => r(name); }) };
+  const authedFetch = async (url) => { requests.push(url); return answer; };
+  const ctx = { document, customElements, authedFetch, $: (id) => (id === 'workspace-jobs' ? section : null), Array, JSON };
+  vm.runInNewContext(block + '\nthis.jobsStart = jobsStart;', ctx);
+  await ctx.jobsStart();
+  await ctx.jobsStart();
+  if (define) { define(); await new Promise((r) => setTimeout(r, 0)); }
+  return { hidden: section.hidden, elements: section.children.map((n) => n.tag), requests, scripts, started: started.length };
+}
+const json = (v) => ({ ok: true, json: async () => v });
+const images = { plugin: 'images', id: 'jobs', title: 'Image jobs', element: 'images-jobs', module: '/plugins/images/jobs.js' };
+(async () => {
+  console.log(JSON.stringify({
+    enabled: await run(json({ panels: [images] })),
+    disabled: await run(json({ panels: [] })),
+    signedOut: await run(null),
+    refused: await run({ ok: false, json: async () => ({}) }),
+  }));
+})().catch((e) => { console.error(e); process.exit(1); });
+`
+	out, err := exec.Command(node, "-e", script, block).CombinedOutput()
+	if err != nil {
+		t.Fatalf("node: %v\n%s", err, out)
+	}
+	var got map[string]struct {
+		Hidden   bool
+		Elements []string
+		Requests []string
+		Scripts  []string
+		Started  int
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	on := got["enabled"]
+	if on.Hidden || !slices.Equal(on.Elements, []string{"images-jobs"}) || !slices.Equal(on.Scripts, []string{"/plugins/images/jobs.js module"}) ||
+		on.Started != 1 || !slices.Equal(on.Requests, []string{"/api/plugins"}) {
+		t.Fatalf("images enabled: %+v", on)
+	}
+	for _, name := range []string{"disabled", "signedOut", "refused"} {
+		off := got[name]
+		if !off.Hidden || len(off.Elements) != 0 || len(off.Scripts) != 0 || off.Started != 0 {
+			t.Fatalf("%s: %+v", name, off)
+		}
+		for _, r := range off.Requests {
+			if r != "/api/plugins" {
+				t.Fatalf("%s requested %s", name, r)
 			}
 		}
 	}

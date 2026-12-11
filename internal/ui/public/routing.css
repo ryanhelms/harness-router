@@ -549,7 +549,8 @@ h2 { font-size: var(--text-md); }
   margin-top: var(--space-sm);
 }
 
-/* Work types and image jobs: internals rendered by work-types.js and jobs.js,
+/* Work types and image jobs: internals rendered by work-types.js and the
+   images panel's <images-jobs> (jobs.js),
    styled only within their sections. Rows are divided by hairlines inside the
    block, never boxed into cards. */
 
