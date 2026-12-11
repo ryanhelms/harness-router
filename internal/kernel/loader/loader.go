@@ -6,7 +6,10 @@
 // only slot specs and contribution values. Only cmd builds entries: a
 // LocalVerified locality or a grant in an entry is an assertion by linked-in
 // first-party code, not a check. Plan D replaces it with sandbox
-// verification.
+// verification. LocalVerified never opens private data to the third-party
+// tier: the loader refuses prompt.private in a third-party entry, and the
+// broker refuses the private label to that tier whatever its grants and
+// locality.
 package loader
 
 import (
@@ -346,6 +349,9 @@ func checkEntries(entries []Entry) error {
 		for _, g := range e.Grants {
 			if !slices.Contains(knownGrants, g) {
 				return fmt.Errorf("loader: %s: unknown grant %q", e.ID, g)
+			}
+			if e.Tier == slots.ThirdParty && g == broker.PromptPrivate {
+				return fmt.Errorf("loader: third-party plugin %s cannot hold %s", e.ID, g)
 			}
 		}
 	}

@@ -52,11 +52,16 @@ var labelGrants = map[Label]Grant{
 	WorkspacePath: WorkspaceRead,
 }
 
-// holds reports whether a plugin with these grants and locality may
-// receive or pass data with label l. The kernel holds every label.
-func holds(plugin string, grants []Grant, loc Locality, l Label) bool {
+// holds reports whether a plugin of this tier, with these grants and
+// locality, may receive or pass data with label l. The kernel holds every
+// label. The third-party tier never holds private, whatever its grants and
+// locality: LocalVerified opens private data only to trusted tiers.
+func holds(plugin string, tier slots.Tier, grants []Grant, loc Locality, l Label) bool {
 	if plugin == slots.Kernel {
 		return true
+	}
+	if l == Private && tier != slots.Internal && tier != slots.Private {
+		return false
 	}
 	g, ok := labelGrants[l]
 	if !ok || !slices.Contains(grants, g) {
@@ -67,9 +72,9 @@ func holds(plugin string, grants []Grant, loc Locality, l Label) bool {
 }
 
 // holdsAll returns the first label in ls the plugin does not hold.
-func holdsAll(plugin string, grants []Grant, loc Locality, ls []Label) (Label, bool) {
+func holdsAll(plugin string, tier slots.Tier, grants []Grant, loc Locality, ls []Label) (Label, bool) {
 	for _, l := range ls {
-		if !holds(plugin, grants, loc, l) {
+		if !holds(plugin, tier, grants, loc, l) {
 			return l, false
 		}
 	}
