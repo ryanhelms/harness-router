@@ -101,7 +101,7 @@ func TestRouterOpsWithoutJobs(t *testing.T) {
 		// Load router-ops.js alone and post one operation through it.
 		script := `
 const vm = require('vm'), fs = require('fs');
-const window = { crypto: globalThis.crypto };
+const window = { crypto: globalThis.crypto || require('crypto').webcrypto };
 vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), { window, JSON, Error, Uint8Array, Array });
 const Ops = window.RouterOps;
 if (!Object.isFrozen(Ops) || typeof Ops.post !== 'function' || !/^[0-9a-f-]{36}$/.test(Ops.key())) throw new Error('RouterOps shape');
