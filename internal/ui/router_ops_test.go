@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"go/parser"
+	gotoken "go/token"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -60,6 +62,28 @@ func TestRouterOpsWithoutJobs(t *testing.T) {
 		t.Fatal("router-ops.js loads after a script that uses it")
 	}
 
+	// jobs.js and job.html belong to the images panel. Without it the
+	// kernel serves neither, and the console has no Image jobs section.
+	for _, name := range []string{"public/jobs.js", "public/job.html"} {
+		if _, err := assets.ReadFile(name); err == nil {
+			t.Errorf("the kernel still embeds %s", name)
+		}
+	}
+	for _, path := range []string{"/jobs.js", "/job.html", "/api/jobs", "/api/jobs/" + strings.Repeat("a", 32)} {
+		if w := get(path); w.Code != 404 {
+			t.Errorf("%s without the images panel: %d", path, w.Code)
+		}
+	}
+	if Handles("/jobs.js") || slices.Contains(developmentFiles, "jobs.js") || slices.Contains(developmentFiles, "job.html") {
+		t.Error("jobs.js or job.html is still a kernel asset")
+	}
+	routing := get("/routing.html").Body.String()
+	for page, html := range map[string]string{"index.html": index, "routing.html": routing} {
+		if strings.Contains(html, "jobs.js") || strings.Contains(html, "Image jobs") || strings.Contains(html, "workspace-jobs") {
+			t.Errorf("%s still has the image jobs list", page)
+		}
+	}
+
 	t.Run("node", func(t *testing.T) {
 		node, err := exec.LookPath("node")
 		if err != nil {
@@ -98,4 +122,24 @@ Ops.post(fetchFn, 'stats', 'get', {}).then((data) => {
 			t.Fatalf("node: %v\n%s", err, out)
 		}
 	})
+}
+
+// The dashboard no longer imports the images plugin or its media package:
+// the jobs panel and its API belong to the plugin.
+func TestUIDoesNotImportPlugins(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	for _, name := range files {
+		f, err := parser.ParseFile(gotoken.NewFileSet(), name, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range f.Imports {
+			if strings.Contains(spec.Path.Value, "/internal/plugins/") {
+				t.Errorf("%s imports %s", name, spec.Path.Value)
+			}
+		}
+	}
 }

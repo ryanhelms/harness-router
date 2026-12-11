@@ -65,7 +65,7 @@ func (p *Plugin) run(ctx context.Context, req generatev1.RunRequest) (generatev1
 	if err != nil {
 		return refused(err), nil
 	}
-	link := p.link(r.Cwd, queued.ID)
+	link := p.JobLink(r.Cwd, queued.ID)
 	text := fmt.Sprintf("Local image job %s (%s). Open the job to see its progress and PNG.", queued.ID, queued.Status)
 	reply := generatev1.RunReply{Action: generatev1.ActionLocal, Status: http.StatusAccepted, Job: &generatev1.Job{ID: queued.ID}}
 	if link != "" {

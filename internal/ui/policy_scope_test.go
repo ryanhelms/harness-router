@@ -65,12 +65,14 @@ func TestDashboardRulesAndReferencesMatchExactCLIView(t *testing.T) {
 }
 func TestJobReceiptCannotCancelOrRetry(t *testing.T) {
 	s, _, host, _ := testDashboard(t)
-	s.WithExecution(nil, nil, "test-token")
+	s.WithExecution(nil, "test-token")
+	if err := s.RegisterPanels(testPanel("images", true, &seen{})); err != nil {
+		t.Fatal(err)
+	}
 	id := strings.Repeat("a", 32)
-	link := s.JobLink(host.URL, t.TempDir(), id)
-	_, token, ok := strings.Cut(link, "&receipt=")
-	if !ok {
-		t.Fatal("missing token")
+	token, err := s.MintReceipt("images", t.TempDir(), id, MaxReceiptLifetime)
+	if err != nil {
+		t.Fatal("missing token", err)
 	}
 	for _, action := range []string{"cancel", "retry"} {
 		r := httptest.NewRequest(http.MethodPost, "/api/jobs/"+id+"/"+action, strings.NewReader("{}"))

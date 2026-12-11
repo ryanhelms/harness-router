@@ -11,6 +11,7 @@ import (
 	"github.com/ryanhelms/harness-router/sdk/go/contract/generatev1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/imageworkerv1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/operationv1"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/uipanelv1"
 	"github.com/ryanhelms/harness-router/sdk/go/wire"
 )
 
@@ -28,13 +29,14 @@ var newManager = media.New
 
 // Plugin is the images plugin. It declares images.worker, contributes one
 // worker per image model media can run, the image generator to
-// kernel.generate and the jobs operation group to kernel.operation. Create
-// it with New.
+// kernel.generate, the jobs operation group to kernel.operation and the
+// image jobs panel to kernel.ui.panel. Create it with New.
 type Plugin struct {
 	mu      sync.Mutex
 	host    sdk.Host
 	manager *media.Manager
-	jobLink atomic.Pointer[func(workspace, id string) string]
+	// jobLinks mints job links through the dashboard (panel.go).
+	jobLinks atomic.Pointer[jobLinks]
 }
 
 // New returns an unregistered images plugin.
@@ -74,13 +76,16 @@ func (p *Plugin) Register(r sdk.Registrar) error {
 	if err := generatev1.Slot.Contribute(r, generator{p: p}); err != nil {
 		return err
 	}
-	return operationv1.Slot.Contribute(r, jobs{p: p})
+	if err := operationv1.Slot.Contribute(r, jobs{p: p}); err != nil {
+		return err
+	}
+	return uipanelv1.Slot.Contribute(r, panel{})
 }
 
 // Manager returns the plugin's job queue, creating it on first use. It is
 // the only media.Manager of a daemon, so the GPU lease has one holder. It
-// is nil before Register. cmd passes it to the dashboard until the jobs
-// panel moves into the plugin (C2 Phase 13).
+// is nil before Register. Admission reads its readiness through cmd; the
+// jobs operation and the jobs panel use it directly.
 func (p *Plugin) Manager() *media.Manager {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -103,20 +108,6 @@ func (p *Plugin) Close() {
 	if m != nil {
 		m.Close()
 	}
-}
-
-// SetJobLink sets how run links a queued job: link returns the job's
-// dashboard URL, or "" for none. cmd sets it from the dashboard, which
-// mints the read-only receipt.
-func (p *Plugin) SetJobLink(link func(workspace, id string) string) {
-	p.jobLink.Store(&link)
-}
-
-func (p *Plugin) link(workspace, id string) string {
-	if f := p.jobLink.Load(); f != nil && *f != nil {
-		return (*f)(workspace, id)
-	}
-	return ""
 }
 
 func (p *Plugin) broker() sdk.Broker {

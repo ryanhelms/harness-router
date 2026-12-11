@@ -7,17 +7,22 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ingress"
 	"github.com/ryanhelms/harness-router/internal/kernel/broker"
 	"github.com/ryanhelms/harness-router/internal/kernel/host"
+	"github.com/ryanhelms/harness-router/internal/kernel/kernelslots"
 	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/kernel/slots"
 	"github.com/ryanhelms/harness-router/internal/plugins/private/images"
 	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
+	"github.com/ryanhelms/harness-router/internal/ui"
+	sdk "github.com/ryanhelms/harness-router/sdk/go"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/uipanelv1"
 )
 
 // init registers the images plugin's generator models with the kernel
@@ -85,11 +90,12 @@ func imagesEntry(home string, p *images.Plugin) loader.Entry {
 var errImagesNotSelected = errors.New("images: the images plugin is not the image.generate generator")
 
 // linkImages sets the router admitter, the voter hint and the image
-// describer for image.generate from the loaded images plugin, and gives
-// the server its job queue and job links. With images disabled it clears
-// all three, so image work types are ineligible and routing stays
-// provider-first. Closing the link restores what was there and stops the
-// job queue.
+// describer for image.generate from the loaded images plugin, registers
+// its jobs panel with the dashboard and mints its job links there. With
+// images disabled it clears all three and adds no panel, so image work
+// types are ineligible, routing stays provider-first and the job URLs
+// return 404. Closing the link restores what was there and stops the job
+// queue.
 func linkImages(c *composed, p *images.Plugin, enabled bool) (pluginLink, error) {
 	if !enabled {
 		restoreAdmitter := router.SetAdmitter(config.ImageGeneration, nil)
@@ -102,10 +108,19 @@ func linkImages(c *composed, p *images.Plugin, enabled bool) (pluginLink, error)
 			p.Close()
 		}}, nil
 	}
-	plugin, d, sdk, ok := c.generators.Generator(config.ImageGeneration)
+	plugin, d, isSDK, ok := c.generators.Generator(config.ImageGeneration)
 	kernel, hasKernel := c.loaded.Client(slots.Kernel)
-	if !ok || !sdk || plugin != images.ID || !hasKernel {
+	if !ok || !isSDK || plugin != images.ID || !hasKernel {
 		return pluginLink{}, errImagesNotSelected
+	}
+	meta, err := describePanel(kernel, images.ID)
+	if err != nil {
+		return pluginLink{}, err
+	}
+	panel := ui.Panel{Plugin: images.ID, Meta: meta, Assets: images.PanelAssets(), Handler: p.PanelHandler()}
+	// Check the panel now, so a bad one stops startup instead of serve.
+	if err := ui.New(nil, nil).RegisterPanels(panel); err != nil {
+		return pluginLink{}, err
 	}
 	restoreAdmitter := router.SetAdmitter(config.ImageGeneration, func(ready func(string) bool) router.Admitter {
 		return host.CallAdmitter(kernel, images.ID, func(ctx context.Context) context.Context { return images.WithReady(ctx, ready) })
@@ -127,12 +142,20 @@ func linkImages(c *composed, p *images.Plugin, enabled bool) (pluginLink, error)
 	})
 	return pluginLink{
 		serve: func(s *ingress.Server) {
-			// The jobs operation reaches the queue through kernel.operation;
-			// admission and the dashboard still take it directly.
-			queue := p.Manager()
-			s.Engine.Admitters = router.Admitters(queue.ReadyFor)
-			s.UI.WithExecution(s.Engine, queue, s.Token)
-			p.SetJobLink(func(workspace, id string) string { return s.UI.JobLink(s.DashboardURL, workspace, id) })
+			// The jobs operation and the jobs panel reach the queue in the
+			// plugin; admission still takes its readiness directly.
+			s.Engine.Admitters = router.Admitters(p.Manager().ReadyFor)
+			// images has the dashboard's only panel. RegisterPanels replaces
+			// the set, so a second plugin with a panel must register both.
+			if err := s.UI.RegisterPanels(panel); err != nil {
+				panic(err) // checked in linkImages
+			}
+			// The panel is registered first: MintReceipt refuses a plugin
+			// with no receipt_read panel. The dashboard URL is read when a
+			// link is minted, since serve sets it after the server exists.
+			p.SetJobLinks(func() string { return s.DashboardURL }, func(workspace, resource string, ttl time.Duration) (string, error) {
+				return s.UI.MintReceipt(images.ID, workspace, resource, ttl)
+			})
 		},
 		close: func() {
 			restoreAdmitter()
@@ -141,6 +164,28 @@ func linkImages(c *composed, p *images.Plugin, enabled bool) (pluginLink, error)
 			p.Close()
 		},
 	}, nil
+}
+
+// describePanel asks plugin's kernel.ui.panel contribution for its panel.
+func describePanel(kernel *broker.Client, plugin string) (uipanelv1.DescribeReply, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	r, err := kernel.CallPlugin(ctx, kernelslots.UIPanel, plugin, nil, sdk.Envelope{Method: "describe", Value: uipanelv1.DescribeRequest{}})
+	if err == nil {
+		err = r.Err
+	}
+	if err != nil {
+		return uipanelv1.DescribeReply{}, fmt.Errorf("describe the panel of %s: %w", plugin, err)
+	}
+	switch v := r.Value.(type) {
+	case uipanelv1.DescribeReply:
+		return v, nil
+	case *uipanelv1.DescribeReply:
+		if v != nil {
+			return *v, nil
+		}
+	}
+	return uipanelv1.DescribeReply{}, fmt.Errorf("describe the panel of %s returned %T", plugin, r.Value)
 }
 
 // describeImageWorker describes a worker the images plugin can run.

@@ -1,7 +1,7 @@
 ---
 phase: 13
 title: "move-jobs-panel"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: [9, 12]

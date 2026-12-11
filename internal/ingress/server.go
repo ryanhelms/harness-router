@@ -56,14 +56,14 @@ type Server struct {
 	contexts          map[string]Workspace
 }
 
-// New returns a server with the built-in generators and no plugin
-// operations: the composition root adds the images plugin's generator with
-// UseGenerators, its jobs operation with UseOperations, and its job queue
-// to the dashboard (UI.WithExecution).
+// New returns a server with the built-in generators, no plugin operations
+// and no dashboard panels: the composition root adds the images plugin's
+// generator with UseGenerators, its jobs operation with UseOperations, and
+// its jobs panel with UI.RegisterPanels.
 func New(c *config.Store, home, token string, log *telemetry.Store) *Server {
 	cli := egress.NewForHome(home)
 	engine := router.New(cli)
-	console := ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home).WithExecution(engine, nil, token)
+	console := ui.New(log, func() int { return c.Load().DecisionTimeout }).WithRouting(c, home).WithExecution(engine, token)
 	return &Server{history: newHistory(), Config: c, Engine: engine, Client: cli, Log: log, UI: console, capabilities: newCapabilities(), Token: token, Home: home, contexts: map[string]Workspace{}}
 }
 

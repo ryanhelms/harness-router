@@ -201,7 +201,7 @@ func TestCompletedImageJobAgreesAcrossReceiptAndCLIOperation(t *testing.T) {
 	}
 	token := func(ws, id string) string {
 		t.Helper()
-		u, err := url.Parse(s.api.UI.JobLink(s.URL, ws, id))
+		u, err := url.Parse(s.images.JobLink(ws, id))
 		if err != nil {
 			t.Fatal(err)
 		}

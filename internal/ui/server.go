@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/ryanhelms/harness-router/internal/config"
-	"github.com/ryanhelms/harness-router/internal/plugins/private/images/media"
 	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/telemetry"
 )
@@ -146,7 +145,6 @@ func (c *credentials) session(r *http.Request) (session, bool) {
 
 type Server struct {
 	engine    *router.Engine
-	media     *media.Manager
 	routing   *config.Store
 	home      string
 	devRoot   string
@@ -169,9 +167,10 @@ func (s *Server) WithRouting(store *config.Store, home string) *Server {
 	return s
 }
 
-// WithExecution shares the daemon's model availability and its workspace-scoped image queue.
-func (s *Server) WithExecution(engine *router.Engine, queue *media.Manager, token string) *Server {
-	s.engine, s.media = engine, queue
+// WithExecution shares the daemon's model availability and its router
+// token, from which receipt keys derive.
+func (s *Server) WithExecution(engine *router.Engine, token string) *Server {
+	s.engine = engine
 	s.mu.Lock()
 	s.receiptToken = token
 	s.mu.Unlock()
@@ -181,7 +180,7 @@ func (s *Server) WithExecution(engine *router.Engine, queue *media.Manager, toke
 // Handles identifies dashboard endpoints before the proxy's bearer-token check.
 func Handles(p string) bool {
 	switch p {
-	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/router-ops.js", "/jobs.js", "/operations.js", "/job.html", "/_router/ui/exchange", "/_router/dev/revision":
+	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/router-ops.js", "/operations.js", "/job.html", "/_router/ui/exchange", "/_router/dev/revision":
 		return true
 	}
 	return strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/plugins/")
@@ -210,7 +209,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
 	switch r.URL.Path {
-	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/router-ops.js", "/jobs.js", "/operations.js", "/job.html":
+	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/router-ops.js", "/operations.js":
 		// This public login shell exchanges the fragment ticket before loading
 		// any directory, backend name or decision. It contains no user data.
 		if !method(w, r, http.MethodGet, http.MethodHead) {
@@ -230,6 +229,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodHead {
 			w.Write(b)
 		}
+	case "/job.html":
+		s.serveJobPage(w, r)
 	case "/_router/dev/revision":
 		if s.devRoot == "" {
 			http.NotFound(w, r)
@@ -301,11 +302,48 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if r.URL.Path == "/api/jobs" || strings.HasPrefix(r.URL.Path, "/api/jobs/") {
-			s.serveJobs(w, r)
+			s.serveJobsAlias(w, r)
 			return
 		}
 		http.NotFound(w, r)
 	}
+}
+
+// Job links and job API URLs from before the images panel keep working:
+// /job.html is the panel's job.html, and /api/jobs[/...] is its
+// /api/plugins/images/jobs[/...]. Without the images panel both are 404.
+
+func (s *Server) serveJobPage(w http.ResponseWriter, r *http.Request) {
+	if s.panel(imagesPlugin) == nil {
+		http.NotFound(w, r)
+		return
+	}
+	fwd := r.Clone(r.Context())
+	fwd.URL.Path, fwd.URL.RawPath = "/plugins/"+imagesPlugin+"/job.html", ""
+	s.servePanelAsset(w, fwd)
+}
+
+// serveJobsAlias forwards a job API request to the images panel. A job
+// link's page sends only the receipt, so the alias names the job from the
+// path as the receipt's resource, replacing any resource the client sent;
+// a receipt on the job list names none and is refused.
+func (s *Server) serveJobsAlias(w http.ResponseWriter, r *http.Request) {
+	if s.panel(imagesPlugin) == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if len(r.Header.Values(ReceiptHeader)) > 0 && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		apiError(w, 403, "Job changes require the owning workspace dashboard")
+		return
+	}
+	rest := strings.TrimPrefix(r.URL.Path, "/api/jobs")
+	fwd := r.Clone(r.Context())
+	fwd.Header.Del(PanelResourceHeader)
+	if id, _, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "/"); id != "" {
+		fwd.Header.Set(PanelResourceHeader, id)
+	}
+	fwd.URL.Path, fwd.URL.RawPath = "/api/plugins/"+imagesPlugin+"/jobs"+rest, ""
+	s.servePanelAPI(w, fwd)
 }
 func (s *Server) metrics(w http.ResponseWriter, r *http.Request, f telemetry.Filter) {
 	timeout := 1500

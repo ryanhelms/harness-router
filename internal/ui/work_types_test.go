@@ -49,7 +49,7 @@ func TestWorkTypesHTTPScopedRevisionsAndGenerationFreeTry(t *testing.T) {
 	}
 	engineClient := egress.NewForHome(home)
 	defer engineClient.HTTP.CloseIdleConnections()
-	s.WithRouting(store, home).WithExecution(router.New(engineClient), nil, "test-token")
+	s.WithRouting(store, home).WithExecution(router.New(engineClient), "test-token")
 	a, b := t.TempDir(), t.TempDir()
 	viewA, viewB := login(t, s, host, client, a), login(t, s, host, client, b)
 	path := "/api/work-types"

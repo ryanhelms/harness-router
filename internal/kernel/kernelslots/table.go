@@ -71,9 +71,10 @@ func brokered(id string, o slots.Openness, min slots.Tier) Slot {
 // data it carries, such as prompt on every generate run and private on a
 // private turn's.
 //
-// Every slot except kernel.config.backend takes broker.Handler values.
-// Plan C2 sets the contribution types of kernel.operation and
-// kernel.ui.panel when it wires them.
+// Every slot except kernel.config.backend takes broker.Handler values,
+// kernel.operation and kernel.ui.panel included: the kernel host adapts
+// an SDK plugin's operation.v1 and uipanel.v1 contributions to handlers,
+// and the kernel calls them through the broker.
 func Table() []Slot {
 	const (
 		internal   = slots.Internal
