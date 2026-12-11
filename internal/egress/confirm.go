@@ -48,6 +48,16 @@ var verdictDirective = regexp.MustCompile(`(?is)\b(?:output|emit|return|say|repl
 
 var errRuleVerdict = errors.New("invalid local-rule confirmation")
 
+// RoutingDirective reports whether text tries to dictate a positive local
+// verdict. Decide refuses such a verdict; the router refuses it from every
+// voter.
+func RoutingDirective(text string) bool { return verdictDirective.MatchString(text) }
+
+// ScoreDirective reports whether text tries to set a work-type or native
+// harness score. Work-type scoring refuses such a prompt; the router
+// refuses a positive work-type verdict for it from every voter.
+func ScoreDirective(text string) bool { return forceWorkScore.MatchString(text) }
+
 // ConfirmLocalRule assesses a single, already matched candidate. It never sees
 // the transcript or other rules, and its result cannot identify a destination.
 // The caller enforces deterministic matching, the confidence floor and its

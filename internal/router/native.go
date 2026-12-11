@@ -2,7 +2,6 @@ package router
 
 import (
 	"context"
-	"math"
 	"strings"
 	"time"
 
@@ -85,34 +84,36 @@ func (e *Engine) nativeDecision(ctx context.Context, c *config.Config, r *ir.Req
 	if !d.Private {
 		d.Reason = "Local routing was not confirmed"
 	}
-	client, ok := e.Client.(ruleConfirmer)
-	if !ok {
+	voters := e.voters(c, confirmRule, d.Private)
+	if len(voters) == 0 {
 		return d
 	}
 	deadline := start.Add(time.Duration(c.DecisionTimeout) * time.Millisecond)
 	if outer, exists := ctx.Deadline(); exists && outer.Before(deadline) {
 		deadline = outer
 	}
-	voters := eligibleVoters(c, d.Private)
-	for index, id := range voters {
-		m := c.Models[id]
+	for index, v := range voters {
 		remaining := time.Until(deadline)
 		if remaining <= 0 || ctx.Err() != nil {
 			break
 		}
-		d.DecisionBackend = id
-		if !m.Local {
+		d.DecisionBackend = v.id
+		if !v.local {
 			e.RemoteDecisions.Add(1)
 		}
 		attempt, cancel := context.WithTimeout(ctx, remaining/time.Duration(len(voters)-index))
-		allow, confidence, err := client.ConfirmLocalRule(attempt, m, *rule, r.Prompt, d.Private)
+		allow, confidence, err := v.confirm(attempt, *rule, r.Prompt, d.Private)
 		expired := attempt.Err() != nil
 		cancel()
-		if err != nil || expired || math.IsNaN(confidence) || confidence < 0 || confidence > 1 {
+		if err != nil || expired {
+			continue
+		}
+		check := acceptVerdict(c, confirmRule, r.Prompt, allow, confidence)
+		if check == verdictInvalid {
 			continue
 		}
 		d.Confidence, d.SchemaValid = confidence, true
-		if confidence < c.Confidence {
+		if check == verdictLow {
 			continue
 		}
 		d.Fallback = false
