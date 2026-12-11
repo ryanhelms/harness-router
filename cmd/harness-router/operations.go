@@ -277,7 +277,9 @@ func operationCLI(ctx context.Context, home string, args []string, in io.Reader,
 		return remoteOperation(ctx, rt, cwd, operation.Call{Command: group, Action: action, Arguments: b})
 	}
 	if group == "fanout" && action == "share" {
-		value, err := shareFanout(ctx, home, cwd, raw, call)
+		value, err := shareFanout(ctx, home, cwd, raw, func(ctx context.Context, groupID string) (json.RawMessage, error) {
+			return call(ctx, "results", map[string]any{"id": groupID})
+		})
 		if err != nil {
 			return err
 		}

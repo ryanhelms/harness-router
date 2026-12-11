@@ -1,0 +1,53 @@
+{
+  "spiVersion": "0.2",
+  "plugin": "harness-router",
+  "version": "0.2.0",
+  "provides": [
+    {
+      "contract": "harness-catalog@1",
+      "contractVersion": "1.0.0",
+      "id": "harness-router-pi",
+      "priority": 100,
+      "stage": "default",
+      "features": ["list-definitions"],
+      "transports": ["static"]
+    },
+    {
+      "contract": "agent-invocation@0.1",
+      "contractVersion": "0.1.0",
+      "id": "harness-router",
+      "priority": 100,
+      "stage": "default",
+      "features": ["list-targets", "invoke-turn", "fanout", "list-sessions"],
+      "transports": ["exec"]
+    }
+  ],
+  "consumes": [
+    {
+      "contract": "agent-messaging@1",
+      "contractRange": "^1.0.0",
+      "cardinality": "singleton",
+      "required": false,
+      "requiredFeatures": ["send"],
+      "fallback": "fail-open-local-summary"
+    },
+    {
+      "contract": "harness-discovery@1",
+      "contractRange": "^1.0.0",
+      "cardinality": "singleton",
+      "required": false,
+      "requiredFeatures": ["detect"],
+      "optionalFeatures": ["resolve-homes", "get-harness"],
+      "fallback": "builtin-executable-probe"
+    },
+    {
+      "contract": "dlp-sanitizer@0.1",
+      "contractRange": "^0.1.0",
+      "cardinality": "pipeline",
+      "required": false,
+      "requiredFeatures": ["scan-payload"],
+      "fallback": "builtin-secret-regex"
+    }
+  ],
+  "subscribes": []
+}

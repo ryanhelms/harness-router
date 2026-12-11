@@ -15,6 +15,7 @@ import (
 
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/service"
+	"github.com/ryanhelms/harness-router/internal/spi"
 )
 
 var ErrOperation = errors.New("onboarding operation is unavailable in this workspace")
@@ -50,6 +51,7 @@ type loginFunc func(context.Context, string, Profile, string, Request, io.Reader
 type Manager struct {
 	operationDeadline time.Duration
 	home              string
+	spi               *spi.Container
 	mu                sync.Mutex
 	jobs              map[string]*job
 	closed            bool

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/ir"
+	"github.com/ryanhelms/harness-router/internal/spi"
 	"io"
 	"regexp"
 	"slices"
@@ -235,13 +236,14 @@ type Engine struct {
 	// available simulates installed models for the evaluator; nil allows all.
 	available       func(string) bool
 	Client          Classifier
+	spi             *spi.Container
 	mu              sync.Mutex
 	sessions        map[string]session
 	RemoteDecisions atomic.Uint64
 }
 
 func New(c Classifier) *Engine {
-	return &Engine{Client: c, Admitters: Admitters(nil), sessions: make(map[string]session)}
+	return &Engine{Client: c, Admitters: Admitters(nil), spi: spi.NewContainer(spi.WithCaller("harness-router/router")), sessions: make(map[string]session)}
 }
 func scope(r *ir.Request) string { return r.Harness + "\x00" + r.Cwd }
 func (e *Engine) Commit(r *ir.Request, d Decision, backend, id string, cache int) {
@@ -301,15 +303,7 @@ func sensitive(c *config.Config, r *ir.Request) bool {
 			return true
 		}
 	}
-	// RE2 checks precise formats only after a cheap marker scan. Ordinary long
-	// code blocks and media do not pay for a full regexp search.
-	lower := strings.ToLower(r.SensitiveText)
-	for _, marker := range []string{"private key", "api", "token", "secret", "password", "sk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "akia"} {
-		if strings.Contains(lower, marker) {
-			return secret.MatchString(r.SensitiveText)
-		}
-	}
-	return false
+	return localSecretMatch(r.SensitiveText)
 }
 func compatible(m config.Model, r *ir.Request, priv bool) bool {
 	return m.Capability() == config.TextGeneration && (!priv || m.Local) && (!r.Vision || m.Vision) && (!r.NeedsTools || m.Tools) && (!r.Reasoning || m.Reasoning) && m.MaxContext >= r.Tokens && r.OutputBudget <= m.MaxContext-r.Tokens
@@ -420,7 +414,7 @@ func (e *Engine) route(ctx context.Context, c *config.Config, r *ir.Request, pre
 			}
 		}
 	}
-	private := sensitive(c, r) || local || r.LocalHistory || r.Model == "private" || s.Private
+	private := e.sensitive(ctx, c, r) || local || r.LocalHistory || r.Model == "private" || s.Private
 	d = Decision{Stage: "A", Confidence: 1, Private: private, SchemaValid: true}
 	switch {
 	case private:

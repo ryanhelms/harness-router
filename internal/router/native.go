@@ -26,7 +26,7 @@ type ruleConfirmer interface {
 func (e *Engine) nativeDecision(ctx context.Context, c *config.Config, r *ir.Request, preview bool) (d Decision) {
 	start := time.Now()
 	defer func() { d.DecisionMS = float64(time.Since(start).Nanoseconds()) / 1e6 }()
-	private := sensitive(c, r) || r.LocalHistory || r.Model == "private" || e.prior(r).Private
+	private := e.sensitive(ctx, c, r) || r.LocalHistory || r.Model == "private" || e.prior(r).Private
 	for _, word := range strings.Fields(r.Prompt) {
 		if word == "@private" || word == "@local" {
 			private = true

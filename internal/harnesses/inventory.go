@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ryanhelms/harness-router/internal/spi"
 )
 
 var versionRE = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$`)
@@ -45,8 +47,9 @@ type Info struct {
 	Auth           string   `json:"auth"`
 	Ready          bool     `json:"ready"`
 	Next           string   `json:"next_action,omitempty"`
-	NativeProtocol string   `json:"native_protocol,omitempty"`
-	Features       []string `json:"capabilities,omitempty"`
+	NativeProtocol    string   `json:"native_protocol,omitempty"`
+	Features          []string `json:"capabilities,omitempty"`
+	DiscoveryProvider string   `json:"discovery_provider,omitempty"`
 }
 
 func executableName(kind string) string {
@@ -140,10 +143,109 @@ func probe(ctx context.Context, cwd string, p Profile, exe string, argv ...strin
 func newInfo(target string, p Profile) Info {
 	return Info{Target: target, Kind: p.Kind, ProfileDir: p.Directory, Model: p.Model, ModelState: "unknown", Auth: "unknown"}
 }
+func (m *Manager) discoverViaSPI(ctx context.Context, cwd string) (*spi.HarnessDiscoveryDetectResult, string) {
+	container := m.spi
+	if container == nil {
+		container = spi.NewContainer(
+			spi.WithWorkspaceRoot(cwd),
+			spi.WithCaller("harness-router/harnesses"),
+		)
+	}
+	var repoRoot *string
+	if strings.TrimSpace(cwd) != "" {
+		r := cwd
+		repoRoot = &r
+	}
+	outcome := spi.InvokeSingleton[spi.HarnessDiscoveryDetectParams, spi.HarnessDiscoveryDetectResult](
+		ctx,
+		container,
+		spi.ContractHarnessDiscovery,
+		"detect",
+		spi.HarnessDiscoveryDetectParams{
+			Scope:    "project",
+			RepoRoot: repoRoot,
+		},
+		spi.SingletonOptions[spi.HarnessDiscoveryDetectParams, spi.HarnessDiscoveryDetectResult]{
+			RequiredFeatures: []string{"detect"},
+			ContractRange:    "^1.0.0",
+			FailMode:         spi.FailOpen,
+			Timeout:          2 * time.Second,
+		},
+	)
+	if !outcome.OK {
+		return nil, ""
+	}
+	return &outcome.Result, outcome.ProviderID
+}
+
+func matchDiscoveryEntry(res *spi.HarnessDiscoveryDetectResult, alias string, p Profile) (spi.HarnessDiscoveryInfo, bool) {
+	if res == nil || len(res.Harnesses) == 0 {
+		return spi.HarnessDiscoveryInfo{}, false
+	}
+	candidates := []string{p.Kind, alias}
+	if p.Kind == "claude" {
+		candidates = append(candidates, "claude-code")
+	}
+	for _, key := range candidates {
+		if key == "" {
+			continue
+		}
+		if info, ok := res.Harnesses[key]; ok {
+			return info, true
+		}
+	}
+	return spi.HarnessDiscoveryInfo{}, false
+}
+
+func isExecutableFile(p string) bool {
+	if !filepath.IsAbs(p) {
+		return false
+	}
+	f, err := os.Stat(p)
+	return err == nil && f.Mode().IsRegular() && (runtime.GOOS == "windows" || f.Mode().Perm()&0111 != 0)
+}
+
+func firstNonEmptyPtr(vals ...*string) string {
+	for _, v := range vals {
+		if v != nil && strings.TrimSpace(*v) != "" {
+			return strings.TrimSpace(*v)
+		}
+	}
+	return ""
+}
+
 func (m *Manager) inspect(ctx context.Context, cwd, alias string, p Profile) Info {
+	spiRes, spiProvider := m.discoverViaSPI(ctx, cwd)
+	return m.inspectWithDiscovery(ctx, cwd, alias, p, spiRes, spiProvider)
+}
+
+func (m *Manager) inspectWithDiscovery(ctx context.Context, cwd, alias string, p Profile, spiRes *spi.HarnessDiscoveryDetectResult, spiProvider string) Info {
 	out := newInfo(alias, p)
-	out.Executable = m.locate(m.home, p)
+	var spiEntry *spi.HarnessDiscoveryInfo
+	if entry, ok := matchDiscoveryEntry(spiRes, alias, p); ok {
+		spiEntry = &entry
+		out.DiscoveryProvider = spiProvider
+		if out.ProfileDir == "" && entry.ConfigDir != nil && *entry.ConfigDir != "" {
+			out.ProfileDir = *entry.ConfigDir
+		}
+		if p.Executable == "" && entry.Metadata != nil && entry.Metadata.Executable != "" && isExecutableFile(entry.Metadata.Executable) {
+			out.Executable = filepath.Clean(entry.Metadata.Executable)
+		}
+	}
 	if out.Executable == "" {
+		out.Executable = m.locate(m.home, p)
+	}
+	if out.Executable == "" {
+		if spiEntry != nil && spiEntry.Detected {
+			out.Installed = true
+			out.Version = firstNonEmptyPtr(spiEntry.BinaryVersion, spiEntry.Version)
+			if p.Kind == "codex" || p.Kind == "claude" || p.Kind == "antigravity" {
+				out.Next = "check-executable"
+			} else {
+				out.Next = "native-driver-unavailable"
+			}
+			return out
+		}
 		out.Next = "install"
 		return out
 	}
@@ -151,6 +253,9 @@ func (m *Manager) inspect(ctx context.Context, cwd, alias string, p Profile) Inf
 	run := func(argv ...string) (string, error) { return m.probe(ctx, cwd, p, out.Executable, argv...) }
 	v, err := run("--version")
 	out.Version = versionWord.FindString(v)
+	if out.Version == "" && spiEntry != nil {
+		out.Version = firstNonEmptyPtr(spiEntry.BinaryVersion, spiEntry.Version)
+	}
 	if err != nil || out.Version == "" {
 		out.Next = "check-executable"
 		return out
@@ -257,6 +362,7 @@ func (m *Manager) List(ctx context.Context, cwd string) ([]Info, error) {
 	if err != nil {
 		return nil, err
 	}
+	spiRes, spiProvider := m.discoverViaSPI(ctx, cwd)
 	names := make([]string, 0, len(profiles))
 	for name := range profiles {
 		names = append(names, name)
@@ -273,7 +379,7 @@ func (m *Manager) List(ctx context.Context, cwd string) ([]Info, error) {
 	for range 3 {
 		go func() {
 			for i := range tasks {
-				out[i] = m.inspect(ctx, cwd, names[i], profiles[names[i]])
+				out[i] = m.inspectWithDiscovery(ctx, cwd, names[i], profiles[names[i]], spiRes, spiProvider)
 			}
 			done <- true
 		}()

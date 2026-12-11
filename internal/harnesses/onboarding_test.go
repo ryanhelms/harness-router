@@ -25,6 +25,7 @@ func fixture(t *testing.T) (*Manager, *fakeNative, string) {
 	f := new(fakeNative)
 	f.entitled.Store(true)
 	m := New(filepath.Join(t.TempDir(), "state"))
+	t.Setenv("HARNESS_SPI_HOME", filepath.Join(m.home, "spi-empty"))
 	t.Cleanup(m.Close)
 	m.locate = func(_ string, p Profile) string {
 		if f.installed.Load() {

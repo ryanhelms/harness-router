@@ -155,7 +155,7 @@ func (e *Engine) dynamicWork(ctx context.Context, c *config.Config, r *ir.Reques
 		for _, v := range w.Candidates {
 			metadata.WriteString("\n" + v.Preference)
 		}
-		localOnly = secret.MatchString(metadata.String())
+		localOnly = e.scanText(ctx, metadata.String(), r.Cwd, r.Harness)
 	}
 	voters := eligibleVoters(c, localOnly)
 	deadline := start.Add(time.Duration(c.DecisionTimeout) * time.Millisecond)
