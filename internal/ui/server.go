@@ -181,7 +181,7 @@ func (s *Server) WithExecution(engine *router.Engine, queue *media.Manager, toke
 // Handles identifies dashboard endpoints before the proxy's bearer-token check.
 func Handles(p string) bool {
 	switch p {
-	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/jobs.js", "/operations.js", "/job.html", "/_router/ui/exchange", "/_router/dev/revision":
+	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/router-ops.js", "/jobs.js", "/operations.js", "/job.html", "/_router/ui/exchange", "/_router/dev/revision":
 		return true
 	}
 	return strings.HasPrefix(p, "/api/") || strings.HasPrefix(p, "/plugins/")
@@ -210,7 +210,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; font-src 'self'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
 	switch r.URL.Path {
-	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/jobs.js", "/operations.js", "/job.html":
+	case "/", "/index.html", "/app.js", "/style.css", "/routing.html", "/routing.js", "/routing.css", "/work-types.js", "/router-ops.js", "/jobs.js", "/operations.js", "/job.html":
 		// This public login shell exchanges the fragment ticket before loading
 		// any directory, backend name or decision. It contains no user data.
 		if !method(w, r, http.MethodGet, http.MethodHead) {
