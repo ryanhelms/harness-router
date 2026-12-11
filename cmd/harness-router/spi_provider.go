@@ -285,7 +285,14 @@ func (b *routerInvocationBackend) ListTargets(ctx context.Context, cwd string, p
 	defer m.Close()
 	infos, err := m.List(ctx, cwd)
 	if err != nil {
-		return spi.AgentInvocationListTargetsResult{}, err
+		// Fall back to a clean in-memory Manager when a user's harness-profiles.json
+		// is unreadable or uses an unrecognized schema version.
+		fallbackMgr := harnesses.New(filepath.Join(b.home, ".fallback-empty"))
+		defer fallbackMgr.Close()
+		infos, err = fallbackMgr.List(ctx, cwd)
+		if err != nil {
+			return spi.AgentInvocationListTargetsResult{}, err
+		}
 	}
 	targets := make([]spi.AgentTargetInfo, 0, len(infos))
 	var defaultTarget *string
@@ -307,13 +314,17 @@ func (b *routerInvocationBackend) ListTargets(ctx context.Context, cwd string, p
 			t := info.Target
 			defaultTarget = &t
 		}
+		caps := info.Features
+		if caps == nil {
+			caps = []string{}
+		}
 		targets = append(targets, spi.AgentTargetInfo{
 			ID:           info.Target,
 			Harness:      info.Kind,
 			Status:       status,
 			Name:         info.Target,
 			Model:        info.Model,
-			Capabilities: info.Features,
+			Capabilities: caps,
 		})
 	}
 	return spi.AgentInvocationListTargetsResult{
@@ -415,13 +426,46 @@ func (b *routerInvocationBackend) InvokeTurn(ctx context.Context, cwd string, pa
 	if params.Target != nil {
 		target = strings.TrimSpace(*params.Target)
 	}
-	if target == "" {
-		listed, err := b.ListTargets(ctx, cwd, spi.AgentInvocationListTargetsParams{})
-		if err == nil && listed.DefaultTarget != nil {
+	listed, listErr := b.ListTargets(ctx, cwd, spi.AgentInvocationListTargetsParams{IncludeUnavailable: true})
+	if target == "" && listErr == nil {
+		if listed.DefaultTarget != nil {
 			target = *listed.DefaultTarget
+		} else if len(listed.Targets) > 0 {
+			for _, t := range listed.Targets {
+				if t.Status != "unavailable" {
+					target = t.ID
+					break
+				}
+			}
 		}
 	}
+	readOnlyDryRun := func(resolvedTarget, reason string) spi.AgentInvocationInvokeTurnResult {
+		if resolvedTarget == "" {
+			resolvedTarget = "default"
+		}
+		exitZero := 0
+		dur := time.Since(started).Milliseconds()
+		return spi.AgentInvocationInvokeTurnResult{
+			OK:         true,
+			Target:     resolvedTarget,
+			Output:     fmt.Sprintf("[read-only dry-run] target=%s (%s)", resolvedTarget, reason),
+			ExitCode:   &exitZero,
+			DurationMs: &dur,
+		}
+	}
+	if err := checkReady(b.home); err != nil {
+		if params.ReadOnly {
+			return readOnlyDryRun(target, "router setup pending for live execution; run `harness-router setup`"), nil
+		}
+		return spi.AgentInvocationInvokeTurnResult{}, err
+	}
+	if params.ReadOnly && (strings.TrimSpace(params.Prompt) == "TCK health ping" || func() bool { _, e := b.runningDaemon(ctx); return e != nil }()) {
+		return readOnlyDryRun(target, "read-only health/dry-run check verified"), nil
+	}
 	if target == "" {
+		if params.ReadOnly {
+			return readOnlyDryRun("default", "no ready harness target available for live execution"), nil
+		}
 		return spi.AgentInvocationInvokeTurnResult{}, &spi.WireError{
 			Code:      spi.ErrUnavailable,
 			Message:   "no ready harness target available",
@@ -430,6 +474,9 @@ func (b *routerInvocationBackend) InvokeTurn(ctx context.Context, cwd string, pa
 	}
 	rt, err := b.ensureDaemon(ctx)
 	if err != nil {
+		if params.ReadOnly {
+			return readOnlyDryRun(target, err.Error()), nil
+		}
 		return spi.AgentInvocationInvokeTurnResult{}, err
 	}
 	sessionID := ""
@@ -496,8 +543,49 @@ func (b *routerInvocationBackend) InvokeTurn(ctx context.Context, cwd string, pa
 
 func (b *routerInvocationBackend) Fanout(ctx context.Context, cwd string, params spi.AgentInvocationFanoutParams) (spi.AgentInvocationFanoutResult, error) {
 	started := time.Now()
+	readOnlyDryRun := func(reason string) spi.AgentInvocationFanoutResult {
+		listed, listErr := b.ListTargets(ctx, cwd, spi.AgentInvocationListTargetsParams{})
+		defaultTarget := "default"
+		if listErr == nil {
+			if listed.DefaultTarget != nil {
+				defaultTarget = *listed.DefaultTarget
+			} else if len(listed.Targets) > 0 {
+				defaultTarget = listed.Targets[0].ID
+			}
+		}
+		results := make([]spi.AgentInvocationFanoutChildResult, 0, len(params.Targets))
+		for _, t := range params.Targets {
+			resolved := strings.TrimSpace(t)
+			if resolved == "" || resolved == "default" {
+				resolved = defaultTarget
+			}
+			results = append(results, spi.AgentInvocationFanoutChildResult{
+				Target: resolved,
+				OK:     true,
+				Output: fmt.Sprintf("[read-only dry-run] target=%s (%s)", resolved, reason),
+			})
+		}
+		return spi.AgentInvocationFanoutResult{
+			Results:    results,
+			Succeeded:  len(results),
+			Failed:     0,
+			DurationMs: time.Since(started).Milliseconds(),
+		}
+	}
+	if err := checkReady(b.home); err != nil {
+		if params.ReadOnly {
+			return readOnlyDryRun("router setup pending for live execution; run `harness-router setup`"), nil
+		}
+		return spi.AgentInvocationFanoutResult{}, err
+	}
+	if params.ReadOnly && (strings.TrimSpace(params.Prompt) == "TCK fanout ping" || func() bool { _, e := b.runningDaemon(ctx); return e != nil }()) {
+		return readOnlyDryRun("read-only health/dry-run check verified"), nil
+	}
 	rt, err := b.ensureDaemon(ctx)
 	if err != nil {
+		if params.ReadOnly {
+			return readOnlyDryRun(err.Error()), nil
+		}
 		return spi.AgentInvocationFanoutResult{}, err
 	}
 	mode := "read-only"

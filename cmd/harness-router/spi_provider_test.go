@@ -187,3 +187,55 @@ func TestRegisterSPIProvidersIsolationAndSuccess(t *testing.T) {
 		}
 	}
 }
+
+func TestRouterInvocationBackendReadOnlyAndAccessProfileCompat(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(dir, "router-home")
+	spiHome := filepath.Join(dir, "spi-empty")
+	t.Setenv("HARNESS_SPI_HOME", spiHome)
+
+	// Simulate real ~/.harness-router/harness-profiles.json with "access": "unrestricted"
+	profilesJSON := `{
+  "global": {
+    "claude": { "kind": "claude", "access": "unrestricted" },
+    "codex": { "kind": "codex", "access": "unrestricted" }
+  },
+  "workspaces": {}
+}`
+	if err := os.MkdirAll(home, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "harness-profiles.json"), []byte(profilesJSON), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	backend := &routerInvocationBackend{home: home}
+	ctx := context.Background()
+	listed, err := backend.ListTargets(ctx, dir, spi.AgentInvocationListTargetsParams{IncludeUnavailable: true})
+	if err != nil {
+		t.Fatalf("expected harness-profiles.json with access field to load cleanly, got %v", err)
+	}
+	if len(listed.Targets) == 0 {
+		t.Fatal("expected targets to be listed")
+	}
+
+	// readOnly: true succeeds cleanly when setup is pending; readOnly: false returns error.
+	roTurn, err := backend.InvokeTurn(ctx, dir, spi.AgentInvocationInvokeTurnParams{Prompt: "TCK ping", ReadOnly: true})
+	if err != nil || !roTurn.OK || roTurn.Target == "" || roTurn.Output == "" {
+		t.Fatalf("expected readOnly invoke-turn dry-run success, got %+v err=%v", roTurn, err)
+	}
+	if _, err := backend.InvokeTurn(ctx, dir, spi.AgentInvocationInvokeTurnParams{Prompt: "live turn", ReadOnly: false}); err == nil {
+		t.Fatal("expected non-readOnly invoke-turn to fail when router setup is pending")
+	}
+
+	roFanout, err := backend.Fanout(ctx, dir, spi.AgentInvocationFanoutParams{Targets: []string{"default"}, Prompt: "TCK fanout", ReadOnly: true})
+	if err != nil || roFanout.Succeeded != 1 || roFanout.Failed != 0 || len(roFanout.Results) != 1 {
+		t.Fatalf("expected readOnly fanout dry-run success, got %+v err=%v", roFanout, err)
+	}
+	if _, err := backend.Fanout(ctx, dir, spi.AgentInvocationFanoutParams{Targets: []string{"default"}, Prompt: "live fanout", ReadOnly: false}); err == nil {
+		t.Fatal("expected non-readOnly fanout to fail when router setup is pending")
+	}
+}
