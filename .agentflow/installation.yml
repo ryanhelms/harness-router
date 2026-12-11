@@ -1,0 +1,6 @@
+version: 1
+existing:
+    - .github
+    - .github/workflows
+    - AGENTS.md
+agent_separator: 1
