@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: "add-voter-contract"
-status: pending
+status: completed
 priority: P1
 effort: "1d"
 depends_on: []

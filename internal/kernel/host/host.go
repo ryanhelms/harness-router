@@ -29,6 +29,7 @@ import (
 	"github.com/ryanhelms/harness-router/sdk/go/contract/imageworkerv1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/operationv1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/uipanelv1"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/voterv1"
 	"github.com/ryanhelms/harness-router/sdk/go/data/datav1"
 	"github.com/ryanhelms/harness-router/sdk/go/wire"
 )
@@ -53,9 +54,10 @@ type Env struct {
 // kernelContracts are the kernel slots an SDK plugin may contribute to,
 // with the contract each takes. Other kernel slots take kernel types.
 var kernelContracts = map[string]string{
-	"kernel.generate":  generatev1.Contract.ID(),
-	"kernel.operation": operationv1.Contract.ID(),
-	"kernel.ui.panel":  uipanelv1.Contract.ID(),
+	"kernel.decision.voter": voterv1.Contract.ID(),
+	"kernel.generate":       generatev1.Contract.ID(),
+	"kernel.operation":      operationv1.Contract.ID(),
+	"kernel.ui.panel":       uipanelv1.Contract.ID(),
 }
 
 // Entry returns e with a Register that runs p through the host. e's ID,
@@ -220,6 +222,11 @@ var replyChecks = map[string]map[string]replyCheck{
 	},
 	uipanelv1.Contract.ID(): {
 		"describe": replyOf[uipanelv1.DescribeReply](nil),
+	},
+	voterv1.Contract.ID(): {
+		"describe":         replyOf[voterv1.DescribeReply](nil),
+		"confirm_rule":     replyOf[voterv1.ConfirmRuleReply](nil),
+		"score_work_types": replyOf[voterv1.ScoreWorkTypesReply](nil),
 	},
 }
 

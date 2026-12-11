@@ -16,6 +16,7 @@ import (
 	"github.com/ryanhelms/harness-router/sdk/go/contract/imageworkerv1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/operationv1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/uipanelv1"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/voterv1"
 	"github.com/ryanhelms/harness-router/sdk/go/internal/assets"
 )
 
@@ -149,6 +150,7 @@ type (
 	fakeWorker    struct{}
 	fakeOperation struct{}
 	fakePanel     struct{}
+	fakeVoter     struct{}
 )
 
 func (fakeGenerator) Describe(context.Context, generatev1.DescribeRequest) (generatev1.DescribeReply, error) {
@@ -178,6 +180,15 @@ func (fakeOperation) Call(context.Context, operationv1.CallRequest) (operationv1
 func (fakePanel) Describe(context.Context, uipanelv1.DescribeRequest) (uipanelv1.DescribeReply, error) {
 	return uipanelv1.DescribeReply{}, calledError("describe")
 }
+func (fakeVoter) Describe(context.Context, voterv1.DescribeRequest) (voterv1.DescribeReply, error) {
+	return voterv1.DescribeReply{}, calledError("describe")
+}
+func (fakeVoter) ConfirmRule(context.Context, voterv1.ConfirmRuleRequest) (voterv1.ConfirmRuleReply, error) {
+	return voterv1.ConfirmRuleReply{}, calledError("confirm_rule")
+}
+func (fakeVoter) ScoreWorkTypes(context.Context, voterv1.ScoreWorkTypesRequest) (voterv1.ScoreWorkTypesReply, error) {
+	return voterv1.ScoreWorkTypesReply{}, calledError("score_work_types")
+}
 
 // contractUnderTest is one hand-written contract binding.
 type contractUnderTest struct {
@@ -205,6 +216,7 @@ func TestContractsMatchVectors(t *testing.T) {
 		imageworkerv1.Contract.ID(): bound(imageworkerv1.Contract, imageworkerv1.Worker(fakeWorker{})),
 		operationv1.Contract.ID():   bound(operationv1.Contract, operationv1.Operation(fakeOperation{})),
 		uipanelv1.Contract.ID():     bound(uipanelv1.Contract, uipanelv1.Panel(fakePanel{})),
+		voterv1.Contract.ID():       bound(voterv1.Contract, voterv1.Voter(fakeVoter{})),
 	}
 
 	raw, err := fs.ReadFile(assets.FS, "conformance/v0.1/vectors.json")
@@ -248,8 +260,13 @@ func TestContractsMatchVectors(t *testing.T) {
 		}
 		pkg := c.iface.PkgPath()
 		for m, dir := range pairs {
-			goName := strings.ToUpper(m[:1]) + m[1:]
-			if want := strings.ToUpper(m[:1]) + m[1:] + "Request"; dir["request"] != want || dir["reply"] != goName+"Reply" {
+			// A method name's words, split at "_", each start upper case:
+			// confirm_rule is ConfirmRule.
+			var goName string
+			for _, part := range strings.Split(m, "_") {
+				goName += strings.ToUpper(part[:1]) + part[1:]
+			}
+			if want := goName + "Request"; dir["request"] != want || dir["reply"] != goName+"Reply" {
 				t.Errorf("%s %s: vector types %v, want %s and %sReply", id, m, dir, want, goName)
 			}
 			fn, ok := c.iface.MethodByName(goName)

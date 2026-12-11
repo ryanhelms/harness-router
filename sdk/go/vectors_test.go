@@ -14,6 +14,7 @@ import (
 	"github.com/ryanhelms/harness-router/sdk/go/contract/imageworkerv1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/operationv1"
 	"github.com/ryanhelms/harness-router/sdk/go/contract/uipanelv1"
+	"github.com/ryanhelms/harness-router/sdk/go/contract/voterv1"
 	"github.com/ryanhelms/harness-router/sdk/go/internal/assets"
 )
 
@@ -58,6 +59,14 @@ var vectorTypes = map[string]map[string]decodeFunc{
 	"uipanel.v1": {
 		"DescribeRequest": decode[uipanelv1.DescribeRequest],
 		"DescribeReply":   decode[uipanelv1.DescribeReply],
+	},
+	"voter.v1": {
+		"DescribeRequest":       decode[voterv1.DescribeRequest],
+		"DescribeReply":         decode[voterv1.DescribeReply],
+		"ConfirmRuleRequest":    decode[voterv1.ConfirmRuleRequest],
+		"ConfirmRuleReply":      decode[voterv1.ConfirmRuleReply],
+		"ScoreWorkTypesRequest": decode[voterv1.ScoreWorkTypesRequest],
+		"ScoreWorkTypesReply":   decode[voterv1.ScoreWorkTypesReply],
 	},
 }
 

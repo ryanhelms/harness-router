@@ -24,6 +24,7 @@ var sdkContracts = map[string][]string{
 	"imageworker.v1": {"describe", "ready", "render"},
 	"operation.v1":   {"call", "describe"},
 	"uipanel.v1":     {"describe"},
+	"voter.v1":       {"confirm_rule", "describe", "score_work_types"},
 }
 
 type sdkVectorCase struct {
