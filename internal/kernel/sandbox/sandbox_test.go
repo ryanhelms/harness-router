@@ -181,11 +181,16 @@ func launch(t *testing.T, cmd *exec.Cmd) result {
 }
 
 // command builds the sandboxed command. It skips only when this kernel lacks
-// the platform feature; any other error fails the test.
+// the platform feature, as in an emulated container; any other error fails
+// the test. CI runs on native runners, where unavailability is a failure.
 func command(t *testing.T, spec Spec) *exec.Cmd {
 	t.Helper()
 	cmd, err := Command(spec)
 	if errors.Is(err, ErrUnavailable) {
+		supported := runtime.GOOS == "darwin" || runtime.GOARCH == "amd64" || runtime.GOARCH == "arm64"
+		if os.Getenv("CI") != "" && supported {
+			t.Fatalf("confinement is unavailable on a CI runner: %v", err)
+		}
 		t.Skipf("confinement is unavailable on this machine: %v", err)
 	}
 	if err != nil {
