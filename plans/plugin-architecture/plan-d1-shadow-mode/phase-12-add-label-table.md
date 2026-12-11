@@ -1,7 +1,7 @@
 ---
 phase: 12
 title: "add-label-table"
-status: pending
+status: completed
 priority: P2
 effort: "4h"
 depends_on: [1]
