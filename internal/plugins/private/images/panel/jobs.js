@@ -1,10 +1,9 @@
 'use strict';
-// Image jobs: a workspace list for the console shells (index.html,
-// routing.html) and a read-only receipt view for job.html. Every node is built
+// Image jobs: the images panel's workspace list, <images-jobs>, and a
+// read-only receipt view for job.html. Every node is built
 // with createElement/textContent; no metadata is ever parsed as HTML or used
-// as a URL. Only same-origin /api/jobs paths with an encoded job id are fetched.
-// Sessions, runs on several targets and harness onboarding live in
-// operations.js, which reaches the gateway through window.RouterOps below.
+// as a URL. Only same-origin /api/jobs paths with an encoded job id are
+// fetched: the dashboard's aliases into this panel's API.
 (() => {
   const ACTIVE = new Set(['queued', 'pending', 'submitted', 'accepted', 'running', 'in_progress', 'processing', 'started']);
   const SUCCEEDED = new Set(['succeeded', 'success', 'completed', 'complete', 'done']);
@@ -146,14 +145,8 @@
     return data && typeof data === 'object' ? data : {};
   }
 
-  // ---------- operations (shared with operations.js and app.js) ----------
-  // Every operation goes through one authenticated POST. The body never
-  // carries a cwd: the gateway binds the request to the session's workspace.
-
-  const OPS_PATH = '/api/operations';
-
-  // A client request key for one user submission. An automatic resend of the
-  // same body reuses it; a changed body gets a new one.
+  // A client request key for one retry submission. An automatic resend of
+  // the same body reuses it; a changed body gets a new one.
   function requestKey() {
     const c = window.crypto;
     if (c && typeof c.randomUUID === 'function') return c.randomUUID();
@@ -163,10 +156,6 @@
     b[8] = (b[8] & 0x3f) | 0x80;
     const h = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
     return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
-  }
-
-  function opsPost(fetchFn, command, action, args, signal) {
-    return postJSON(fetchFn, OPS_PATH, { command, action, arguments: args || {} }, signal);
   }
 
   // Server text is shown only when it is short, plain prose. Anything that
@@ -881,9 +870,8 @@
     else if (ws.loaded && !ws.loading) wsLoad();
   }
 
-  function start(fetchFn) {
+  function start(fetchFn, root) {
     if (ws.started || typeof fetchFn !== 'function') return;
-    const root = document.getElementById('workspace-jobs-list');
     if (!root) return;
     ws.started = true;
     ws.root = root;
@@ -909,11 +897,23 @@
     wsLoad();
   }
 
-  window.RouterJobs = Object.freeze({ start });
-  window.RouterOps = Object.freeze({
-    post: (fetchFn, command, action, args, signal) => opsPost(fetchFn, command, action, args, signal),
-    key: requestKey,
-  });
+  // <images-jobs>: the workspace job list in the images panel. The dashboard
+  // calls start with the tab's authenticated fetch once the element is
+  // defined. The list renders in light DOM, so the dashboard's .job-* styles
+  // apply.
+  if (window.customElements && !customElements.get('images-jobs')) {
+    customElements.define('images-jobs', class extends HTMLElement {
+      start(fetchFn) {
+        let root = this.querySelector('#workspace-jobs-list');
+        if (!root) {
+          root = el('div');
+          root.id = 'workspace-jobs-list';
+          this.append(root);
+        }
+        start(fetchFn, root);
+      }
+    });
+  }
 
   // ---------- receipt mode (job.html only) ----------
   // The receipt is removed from the address bar before any request. It is

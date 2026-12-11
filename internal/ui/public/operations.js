@@ -1,7 +1,7 @@
 'use strict';
 // Managed sessions, runs on several targets, and harness onboarding for the
 // workspace console (index.html only). Every request goes through
-// window.RouterOps.post (jobs.js), which binds it to the signed workspace; no
+// window.RouterOps.post (router-ops.js), which binds it to the signed workspace; no
 // request body carries a cwd. Nodes are built with createElement/textContent:
 // nothing the gateway returns is parsed as HTML or used as a URL.
 //

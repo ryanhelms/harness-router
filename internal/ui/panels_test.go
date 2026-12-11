@@ -189,7 +189,7 @@ func TestPanelRegistrationFailsClosed(t *testing.T) {
 
 func TestPanelAPIRequiresSessionAndHidesCredentials(t *testing.T) {
 	s, _, host, _ := testDashboard(t)
-	s.WithExecution(nil, nil, panelTestToken)
+	s.WithExecution(nil, panelTestToken)
 	h := &seen{}
 	if err := s.RegisterPanels(testPanel("demo", false, h)); err != nil {
 		t.Fatal(err)
@@ -333,7 +333,7 @@ func receiptRequest(method, path, receipt, resource string) *http.Request {
 }
 
 func TestReceiptReadOnly(t *testing.T) {
-	s := New(nil, nil).WithExecution(nil, nil, panelTestToken)
+	s := New(nil, nil).WithExecution(nil, panelTestToken)
 	h, other := &seen{}, &seen{}
 	if err := s.RegisterPanels(testPanel("demo", true, h), testPanel("other", true, other), testPanel("plain", false, &seen{})); err != nil {
 		t.Fatal(err)
@@ -390,7 +390,7 @@ func TestReceiptReadOnly(t *testing.T) {
 	expired := sealReceipt(receiptKey("demo", panelTestToken), jobReceipt{workspace, "job-1", time.Now().Add(-time.Second).Unix()})
 	refused("expired", receiptRequest(http.MethodGet, "/api/plugins/demo/jobs/job-1", expired, "job-1"), 401)
 
-	s.WithExecution(nil, nil, "rotated-daemon-token")
+	s.WithExecution(nil, "rotated-daemon-token")
 	refused("rotated token", receiptRequest(http.MethodGet, "/api/plugins/demo/jobs/job-1", receipt, "job-1"), 401)
 
 	for name, mint := range map[string]func() (string, error){
@@ -414,7 +414,7 @@ func TestReceiptReadOnly(t *testing.T) {
 // TestLegacyReceiptKey seals a receipt exactly as ui/jobs.go did before
 // panels existed and opens it through the images panel route.
 func TestLegacyReceiptKey(t *testing.T) {
-	s := New(nil, nil).WithExecution(nil, nil, panelTestToken)
+	s := New(nil, nil).WithExecution(nil, panelTestToken)
 	h := &seen{}
 	if err := s.RegisterPanels(testPanel("images", true, h)); err != nil {
 		t.Fatal(err)
@@ -436,7 +436,10 @@ func TestLegacyReceiptKey(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{"workspace": workspace, "id": id, "expires": time.Now().Add(24 * time.Hour).Unix()})
 	legacy := base64.RawURLEncoding.EncodeToString(g.Seal(nonce, nonce, data, nil))
 
-	_, linked, _ := strings.Cut(s.JobLink("http://127.0.0.1:1", workspace, id), "&receipt=")
+	linked, err := s.MintReceipt("images", workspace, id, MaxReceiptLifetime)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, receipt := range []string{legacy, linked} {
 		w := serve(s, receiptRequest(http.MethodGet, "/api/plugins/images/jobs/"+id, receipt, id))
 		if w.Code != 200 || h.header.Get(PanelWorkspaceHeader) != workspace || h.header.Get(PanelResourceHeader) != id {

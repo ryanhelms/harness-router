@@ -6,7 +6,7 @@
 <meta name="description" content="Operator console for the harness router gateway: live request outcomes, upstream latency, cache efficiency and routing decisions per workspace.">
 <title>Harness router console</title>
 <link rel="stylesheet" href="style.css">
-<script src="jobs.js" defer></script>
+<script src="router-ops.js" defer></script>
 <script src="operations.js" defer></script>
 <script src="app.js" defer></script>
 </head>
@@ -18,7 +18,6 @@
   <nav class="section-nav" aria-label="Sections">
     <a href="#overview">Overview</a>
     <a href="#h-traces">Traces</a>
-    <a href="#h-workspace-jobs">Image jobs</a>
     <a href="#h-sessions">Sessions</a>
     <a href="#h-harnesses">Harnesses</a>
     <a href="/routing.html">Work types</a>
@@ -145,8 +144,6 @@
     </section>
 
     <p class="dropped measured" id="dropped" hidden></p>
-
-    <section id="workspace-jobs" class="block" aria-labelledby="h-workspace-jobs"><h2 id="h-workspace-jobs">Image jobs</h2><div id="workspace-jobs-list"><p class="empty">Image jobs load once this tab has a signed session.</p></div></section>
 
     <section id="sessions" class="block" aria-labelledby="h-sessions">
       <h2 id="h-sessions">Sessions</h2>
