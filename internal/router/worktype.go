@@ -3,7 +3,6 @@ package router
 import (
 	"context"
 	"encoding/json"
-	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -140,41 +139,29 @@ func (e *Engine) dynamicWork(ctx context.Context, c *config.Config, r *ir.Reques
 		return d
 	}
 	d.Reason, d.Fallback = "Work type decision unavailable", true
-	scorer, ok := e.Client.(workScorer)
-	if !ok {
+	localOnly := LocalOnly(d.Private, eligible, func(text string) bool {
+		return e.scanText(ctx, text, r.Cwd, r.Harness)
+	})
+	voters := e.voters(c, scoreWorkTypes, localOnly)
+	if len(voters) == 0 {
 		return d
 	}
-	// User-authored examples or preferences may themselves contain credentials.
-	localOnly := d.Private
-	for _, w := range eligible {
-		if localOnly {
-			break
-		}
-		var metadata strings.Builder
-		metadata.WriteString(w.Name + "\n" + w.Description + "\n" + strings.Join(w.PositiveExamples, "\n") + "\n" + strings.Join(w.NegativeExamples, "\n"))
-		for _, v := range w.Candidates {
-			metadata.WriteString("\n" + v.Preference)
-		}
-		localOnly = e.scanText(ctx, metadata.String(), r.Cwd, r.Harness)
-	}
-	voters := eligibleVoters(c, localOnly)
 	deadline := start.Add(time.Duration(c.DecisionTimeout) * time.Millisecond)
 	if t, ok := ctx.Deadline(); ok && t.Before(deadline) {
 		deadline = t
 	}
 	undecided := d
-	for i, id := range voters {
+	for i, v := range voters {
 		left := time.Until(deadline)
 		if left <= 0 || ctx.Err() != nil {
 			break
 		}
-		m := c.Models[id]
-		d.DecisionBackend = id
-		if !m.Local {
+		d.DecisionBackend = v.id
+		if !v.local {
 			e.RemoteDecisions.Add(1)
 		}
 		call, cancel := context.WithTimeout(ctx, left/time.Duration(len(voters)-i))
-		scores, err := scorer.ScoreWorkTypes(call, m, eligible, r.Prompt, localOnly)
+		scores, err := v.score(call, eligible, r.Prompt, localOnly)
 		expired := call.Err() != nil
 		cancel()
 		if err != nil || expired {
@@ -186,7 +173,7 @@ func (e *Engine) dynamicWork(ctx context.Context, c *config.Config, r *ir.Reques
 		valid := true
 		for j, w := range eligible {
 			p, ok := scores.Matches[w.ID]
-			if !ok || math.IsNaN(p) || p < 0 || p > 1 {
+			if !ok || !validConfidence(p) {
 				valid = false
 				break
 			}
@@ -202,21 +189,30 @@ func (e *Engine) dynamicWork(ctx context.Context, c *config.Config, r *ir.Reques
 		if !valid || best < 0 {
 			continue
 		}
+		// A score above .5 matches a work type, a positive local verdict;
+		// otherwise the verdict is that none matched, with confidence 1-maxP.
+		matched, confidence := maxP > .5, maxP
+		if !matched {
+			confidence = 1 - maxP
+		}
+		check := acceptVerdict(c, scoreWorkTypes, r.Prompt, matched, confidence)
+		if check == verdictInvalid {
+			continue
+		}
 		d.SchemaValid = true
 		d.LeadingScores = []WorkScore{{eligible[best].ID, maxP}}
 		if runner.Score >= 0 {
 			d.LeadingScores = append(d.LeadingScores, runner)
 		}
-		if maxP <= .5 {
-			d.Confidence = 1 - maxP
-			if d.Confidence < c.Confidence {
+		d.Confidence = confidence
+		if !matched {
+			if check == verdictLow {
 				continue
 			}
 			d.Reason, d.Fallback = "No work type matched", false
 			return d
 		}
-		d.Confidence = maxP
-		if maxP < c.Confidence {
+		if check == verdictLow {
 			d.Reason = "Work type confidence below threshold"
 			continue
 		}
