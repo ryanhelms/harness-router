@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: "add-sandbox-launcher"
-status: pending
+status: completed
 priority: P1
 effort: "2d"
 depends_on: []
