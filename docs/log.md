@@ -1,5 +1,10 @@
 # Documentation Log
 
+## 2026-12-12
+
+- Updated [website verification](architecture/verification.md) for the shared Helms design system, local fonts and licenses, and optional guide navigation.
+- Documented how to preview updates with `npm run sync:deps -- --dry-run`. A failed package lookup leaves all manifests unchanged. Harness Router uses pull requests. Direct updates require successful verification and a GitHub App token.
+
 ## 2026-12-10
 
 - Migrated canonical rulebook subscription from `plugin-rulebook-hub` to `ryanhelms/plugin-site-rulebook-hub` (`plugin-full` pack) and wired tracked `.githooks/pre-commit` docs-sync, OKF 0.2, version-parity, and rulebook-drift checks into `site/scripts/` and `site/src/precommit.spec.ts`.

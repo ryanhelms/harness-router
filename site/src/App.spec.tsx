@@ -1,6 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { App } from './App';
+import type { GuideExtension } from './templates/GuideSite';
 import { resolveVersionMeta } from '../scripts/resolve-version.mjs';
 
 const TEST_META = {
@@ -31,6 +32,24 @@ describe('Plugin site template', () => {
     expect(docsLinks.length).toBeGreaterThanOrEqual(1);
     fireEvent.click(docsLinks[0]!);
     expect(window.location.pathname).toBe('/docs');
+    expect(screen.getByRole('heading', { level: 1, name: /documentation/i })).toBeInTheDocument();
+  });
+
+  it('keeps documentation and an injected guide reachable from the same navigation', () => {
+    const extension: GuideExtension = {
+      navigation: [{ label: 'Routing guide', href: '/guide' }],
+      entries: [],
+      renderPage: (path) => path === '/guide' ? <h1>Route preview</h1> : null,
+    };
+    window.history.replaceState(null, '', '/docs');
+    render(<App extension={extension} />);
+
+    const nav = within(screen.getByRole('navigation', { name: 'Primary' }));
+    fireEvent.click(nav.getByRole('link', { name: 'Routing guide' }));
+    expect(screen.getByRole('heading', { name: 'Route preview' })).toBeInTheDocument();
+    expect(nav.getByRole('link', { name: 'Routing guide' })).toHaveAttribute('aria-current', 'page');
+
+    fireEvent.click(nav.getByRole('link', { name: 'Documentation' }));
     expect(screen.getByRole('heading', { level: 1, name: /documentation/i })).toBeInTheDocument();
   });
 
