@@ -275,8 +275,10 @@ func MaybeRunShim() {
 	os.Exit(shimExitCode)
 }
 
-// runShim parses "[<config>] -- <argv>...". Without a config it uses the
-// strictest defaults: no files, no network and the default limits.
+// runShim parses "[<config>] -- <argv>...". Without a config it grants no
+// files, no network and the default limits. On Linux, Landlock applies only
+// when the config lists Files, so a spec without Files is confined by seccomp
+// and limits alone: callers that launch plugins must always pass Files.
 func runShim(args []string) error {
 	var c *config
 	if len(args) > 0 && args[0] != "--" {
