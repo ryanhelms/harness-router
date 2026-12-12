@@ -1,7 +1,7 @@
 ---
 phase: 5
 title: "add-revocation-list"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: []

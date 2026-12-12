@@ -30,3 +30,4 @@ thin:
 
 check-release:
 	HARNESS_ROUTER_TEST_DIST="$(CURDIR)/dist" $(GO) test -mod=readonly -count=1 -run TestReleaseArchives -v ./packaging
+	$(GO) test -mod=readonly -count=1 -run '^TestRevocationListValid$$' -v ./internal/kernel/revocation
