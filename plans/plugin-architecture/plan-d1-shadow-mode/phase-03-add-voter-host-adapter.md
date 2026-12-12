@@ -1,7 +1,7 @@
 ---
 phase: 3
 title: "add-voter-host-adapter"
-status: pending
+status: completed
 priority: P1
 effort: "4h"
 depends_on: [1, 2]
