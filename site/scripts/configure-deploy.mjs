@@ -224,10 +224,15 @@ export function renderLocalSyncDepsWorkflow({
   const siteRel = sitePath === '.' ? '.' : sitePath.replace(/^\/+|\/+$/g, '');
   const scriptPath = siteRel === '.' ? 'scripts/sync-ryanhelms-deps.mjs' : `${siteRel}/scripts/sync-ryanhelms-deps.mjs`;
   const dirsCsv = dirs.join(',');
+  // A bundled site acquires its docs and deployment files when scaffolded.
+  const checkBundle = dirs.includes('templates/site') ? `
+              if [ "$dir" = "templates/site" ]; then
+                cd "$GITHUB_WORKSPACE"
+                exec node scripts/verify-site-template.mjs "$dir"
+              fi` : '';
 
   return `# Self-contained local workflow that automatically updates @ryanhelms/* org packages
-# (@ryanhelms/tokens, @ryanhelms/ui, etc.) when an @ryanhelms/* package repository publishes
-# a new version (repository_dispatch) or on daily schedule.
+# on package notifications, on the daily schedule, or by manual dispatch.
 name: sync-ryanhelms-deps
 
 on:
@@ -250,14 +255,14 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     env:
-      NODE_AUTH_TOKEN: \${{ secrets.PACKAGES_READ_TOKEN || github.token }}
-      GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+      HAS_APP_KEY: \${{ secrets.APP_PRIVATE_KEY != '' }}
       SYNC_DIRS: "${dirsCsv}"
       COMMIT_MODE: "${commitMode}"
     steps:
       - uses: actions/checkout@v7
         with:
           ref: main
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
@@ -265,6 +270,8 @@ jobs:
 
       - name: Check for newer @ryanhelms/* packages
         id: check
+        env:
+          NODE_AUTH_TOKEN: \${{ secrets.PACKAGES_READ_TOKEN || github.token }}
         run: |
           node "${scriptPath}" --dirs "$SYNC_DIRS" --scope "@ryanhelms" --github-output "$GITHUB_OUTPUT" || {
             echo "::error::Failed querying @ryanhelms/* GitHub Packages. Provision PACKAGES_READ_TOKEN from ryanhelms/plugin-deploy-vault (run: npm run setup:github)."
@@ -272,17 +279,21 @@ jobs:
           }
 
       - name: Refresh lockfiles and verify builds
+        id: verify
         if: steps.check.outputs.updated == 'true'
+        continue-on-error: true
         env:
+          NODE_AUTH_TOKEN: \${{ secrets.PACKAGES_READ_TOKEN || github.token }}
           TOUCHED_DIRS: \${{ steps.check.outputs.dirs }}
         run: |
           IFS=',' read -ra DIRS <<< "$TOUCHED_DIRS"
           for dir in "\${DIRS[@]}"; do
-            [ -f "$dir/package.json" ] || continue
+            test -f "$dir/package.json"
             echo "::group::install & verify $dir"
             (
               cd "$dir"
               npm install --no-audit --no-fund
+              unset NODE_AUTH_TOKEN${checkBundle}
               npm run typecheck --if-present
               npm test --if-present
               npm run build --if-present
@@ -290,39 +301,63 @@ jobs:
             echo "::endgroup::"
           done
 
-      - name: Commit directly to main
-        if: steps.check.outputs.updated == 'true' && env.COMMIT_MODE == 'direct'
-        env:
-          SUMMARY: \${{ steps.check.outputs.summary }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "chore(deps): sync @ryanhelms packages" -m "$SUMMARY"
-          git push origin HEAD:main
+      - name: Mint GitHub App token
+        id: app
+        if: steps.check.outputs.updated == 'true' && env.HAS_APP_KEY == 'true'
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: Iv23li2Mun2CoUeFOX45
+          private-key: \${{ secrets.APP_PRIVATE_KEY }}
 
-      - name: Open or update pull request
-        if: steps.check.outputs.updated == 'true' && env.COMMIT_MODE != 'direct'
+      - name: Commit updated manifests and lockfiles
+        if: steps.check.outputs.updated == 'true'
         env:
           SUMMARY: \${{ steps.check.outputs.summary }}
+          TOUCHED_DIRS: \${{ steps.check.outputs.dirs }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          IFS=',' read -ra DIRS <<< "$TOUCHED_DIRS"
+          FILES=()
+          for dir in "\${DIRS[@]}"; do
+            FILES+=("$dir/package.json")
+            if [ -f "$dir/package-lock.json" ]; then FILES+=("$dir/package-lock.json"); fi
+          done
+          git add -- "\${FILES[@]}"
+          git commit --only -m "chore(deps): sync @ryanhelms packages" -m "$SUMMARY" -- "\${FILES[@]}"
+
+      # Pushes with GITHUB_TOKEN skip downstream push workflows, including deploy-site.
+      - name: Push verified App updates or open a pull request
+        if: steps.check.outputs.updated == 'true'
+        env:
+          GH_TOKEN: \${{ steps.app.outputs.token || github.token }}
+          DIRECT: \${{ env.COMMIT_MODE == 'direct' && steps.verify.outcome == 'success' && steps.app.outcome == 'success' && steps.app.outputs.token != '' }}
+          SUMMARY: \${{ steps.check.outputs.summary }}
+          VERIFY_OUTCOME: \${{ steps.verify.outcome }}
+        run: |
+          gh auth setup-git
+          if [ "$DIRECT" = "true" ]; then
+            git push origin HEAD:main
+            exit 0
+          fi
+          if [ "$COMMIT_MODE" = "direct" ]; then
+            echo "::warning::Direct updates require successful verification and a GitHub App token. Opening a pull request for review."
+          fi
           BRANCH="chore/sync-ryanhelms-deps"
-          git checkout -B "$BRANCH"
-          git add -A
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "chore(deps): sync @ryanhelms packages" -m "$SUMMARY"
-          git push --force-with-lease origin "$BRANCH"
-          if ! gh pr list --head "$BRANCH" --state open --json number --jq 'length' | grep -qx '0'; then
+          PREVIOUS=$(git ls-remote --heads origin "refs/heads/$BRANCH" | cut -f1)
+          git push --force-with-lease="refs/heads/$BRANCH:$PREVIOUS" origin "HEAD:refs/heads/$BRANCH"
+          BODY=$(printf "Automatically updates @ryanhelms/* packages to their latest GitHub Packages versions: %s\\n\\nVerification outcome: \\\`%s\\\`." "$SUMMARY" "$VERIFY_OUTCOME")
+          OPEN_PR=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$OPEN_PR" ]; then
+            gh pr edit "$OPEN_PR" --body "$BODY"
             echo "Existing open PR updated on $BRANCH."
           else
             gh pr create \\
               --base main \\
               --head "$BRANCH" \\
               --title "chore(deps): sync @ryanhelms packages" \\
-              --body "Automatically updates @ryanhelms/* packages to their latest GitHub Packages versions: \${SUMMARY}"
+              --body "$BODY"
           fi
 `;
 }
@@ -429,15 +464,20 @@ export function configureDeploy({
       ? String(customDomain).trim()
       : existingDeploy.cloudflare?.customDomain || existingSiteCfg.customDomain || '';
   const hasRootPkg = fs.existsSync(path.join(repoRoot, 'package.json'));
-  const resolvedDirs =
-    Array.isArray(orgDepDirs) && orgDepDirs.length > 0
-      ? orgDepDirs
-      : isSubdirSite
-        ? hasRootPkg
-          ? ['.', sitePathRel]
-          : [sitePathRel]
-        : ['.'];
-  const resolvedCommitMode = commitMode || (isSubdirSite ? 'pr' : 'direct');
+  // Reconfiguring a site should keep its selected packages and review policy.
+  // A copied template receives fresh defaults for its new location.
+  const priorSync = existingDeploy.configured === true &&
+    existingDeploy.pluginName === inferredName && existingDeploy.sitePath === sitePathRel
+    ? existingDeploy.orgDeps : undefined;
+  const defaults = isSubdirSite && hasRootPkg ? ['.', sitePathRel] : [sitePathRel];
+  const resolvedDirs = Array.isArray(orgDepDirs) && orgDepDirs.length > 0
+    ? orgDepDirs : priorSync?.dirs ?? defaults;
+  const resolvedCommitMode = commitMode || priorSync?.commitMode || (isSubdirSite ? 'pr' : 'direct');
+  if (!['direct', 'pr'].includes(resolvedCommitMode) || !Array.isArray(resolvedDirs) ||
+      !resolvedDirs.length || !resolvedDirs.every((dir) => typeof dir === 'string' &&
+        (dir === '.' || dir.split('/').every((part) => /^[\w.-]+$/.test(part) && part !== '..')))) {
+    throw new Error('Expected repository-relative package directories and commit mode pr or direct.');
+  }
 
   const joinRel = (a, b) => (!a || a === '.' ? b : `${a.replace(/\/+$/, '')}/${b}`);
   const detectDocsMounts = () => {

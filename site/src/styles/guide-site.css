@@ -1,0 +1,53 @@
+/* Keep extension layout and search rules out of the stock landing page. */
+.guide-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+  overflow-wrap: anywhere;
+}
+
+.guide-shell > main {
+  flex: 1;
+}
+
+:where(.guide-shell:not(.reading)) > main {
+  width: 100%;
+  max-width: var(--max);
+  margin-inline: auto;
+}
+
+.guide-shell > .guide-skip {
+  position: absolute;
+  z-index: var(--z-skip);
+  inset-inline-start: var(--space-4);
+  inset-block-start: var(--space-3);
+  transform: translateY(calc(-100% - var(--space-5)));
+  padding: var(--space-2) var(--space-4);
+  background: var(--bg-400);
+  color: var(--text-100);
+  border: var(--line-width) solid var(--line-300);
+}
+
+.guide-shell > .guide-skip:focus {
+  transform: none;
+}
+
+.guide-search [role='status'] {
+  color: var(--text-200);
+  font-size: var(--font-size-small);
+}
+
+.guide-search .guide-selection {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.guide-search .hd-search-item {
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+
+.guide-search .hd-search-item:focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-width));
+}

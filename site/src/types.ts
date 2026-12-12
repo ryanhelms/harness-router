@@ -1,3 +1,5 @@
+import type { SiteNavLink } from '@ryanhelms/ui';
+
 export interface HarnessInstall {
   id: string;
   label: string;
@@ -22,7 +24,14 @@ export interface ReleaseNote {
   summary: string;
 }
 
+export type GuideNavigation = SiteNavLink;
+
+export interface GuideConfig {
+  navigation: readonly GuideNavigation[];
+}
+
 export interface PluginSiteConfig {
+  guide?: GuideConfig;
   name: string;
   displayName: string;
   version: string;

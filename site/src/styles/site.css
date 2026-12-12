@@ -1,8 +1,5 @@
-/* Base document rules backed by @ryanhelms/tokens.
- * Shared site layout, header, hero, section bands, release ledger, and footer live in @ryanhelms/ui (PluginSiteTemplate).
- * Shared OKF 0.2 documentation browser styles live in @ryanhelms/docs/styles.css.
- */
-
+/* Bind the shared React components to Helms through landmarks, ARIA and
+   public data attributes. The tokens supply both dark and light values. */
 html,
 body {
   margin: 0;
@@ -10,7 +7,348 @@ body {
   overflow-x: clip;
   background: var(--bg-100);
   color: var(--text-100);
-  font-family: var(--font-sans);
-  font-size: var(--font-size-input);
-  line-height: var(--leading-body);
+  font: var(--font-size-body) / var(--leading-body) var(--font-sans);
+}
+
+html {
+  --site-bar: var(--site-header-height, var(--size-bar));
+  scroll-padding-block-start: calc(var(--site-bar) + var(--space-4));
+}
+
+#root {
+  --card-corner: 0;
+  --control-corner: 0;
+  --card-edge: var(--line-width) solid var(--line-200);
+  --card-pad: var(--space-4);
+  --control-h: var(--size-row);
+}
+
+#root :is(h1, h2, h3) {
+  font-family: var(--font-display);
+  text-wrap: balance;
+}
+
+#root :is(pre, code, kbd, samp) {
+  font-family: var(--font-mono);
+}
+
+#root :is([data-depth], [data-variant], [data-tone], button, kbd, input:not([type="radio"]), select, textarea) {
+  border-radius: 0;
+}
+
+#root [data-depth="flat"] {
+  background: var(--bg-200);
+  box-shadow: var(--glow-panel);
+}
+
+#root :is(input[type="text"], input[type="search"], textarea, select) {
+  min-height: var(--size-touch);
+  background: var(--bg-000);
+  color: var(--text-100);
+  font: var(--font-size-input) / var(--leading-body) var(--font-sans);
+  border-color: var(--line-300);
+}
+
+#root :is(button, a)[data-variant] {
+  font: var(--weight-medium) var(--font-size-ui) / var(--leading-ui) var(--font-sans);
+  text-decoration: none;
+  box-shadow: none;
+}
+
+#root [data-variant="secondary"]:not(:disabled) {
+  background: transparent;
+  border-color: var(--line-300);
+  color: var(--text-200);
+}
+
+#root [data-variant="secondary"]:not(:disabled):hover {
+  background: var(--bg-300);
+  border-color: var(--accent-text);
+  color: var(--text-100);
+}
+
+#root [data-variant="primary"][data-tone="brand"]:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+#root [data-variant="primary"][data-tone="brand"]:not(:disabled):hover {
+  background: var(--accent-hover);
+  box-shadow: var(--glow-accent);
+}
+
+#root [role="tabpanel"] code,
+#root #quickstart code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-small);
+}
+
+#root [role="tab"][aria-selected="true"] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+/* The package uses the same header in stock, guide and docs views. */
+#root header:has(nav[aria-label="Primary"]) {
+  position: sticky;
+  top: 0;
+  z-index: calc(var(--z-bar) + 1);
+  background: var(--bg-glass);
+  backdrop-filter: blur(var(--space-2));
+  border-bottom: var(--line-width) solid var(--line-200);
+  container-type: inline-size;
+}
+
+#root header:has(nav[aria-label="Primary"]) > div {
+  gap: var(--space-2) var(--space-3);
+  max-width: var(--max);
+}
+
+#root header:has(nav[aria-label="Primary"]) a[href="/"]:not(nav a) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2-5);
+  font: var(--weight-semibold) var(--font-size-input) / var(--leading-tight) var(--font-display);
+  color: var(--text-100);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+/* Product CSS can supply a local image and its size without replacing the name. */
+#root header:has(nav[aria-label="Primary"]) a[href="/"]:not(nav a)::before {
+  content: "";
+  flex: none;
+  width: var(--product-mark-size, var(--size-mark));
+  aspect-ratio: 1;
+  background: var(--product-mark, var(--accent)) center / contain no-repeat;
+}
+
+#root header:has(nav[aria-label="Primary"]) [data-variant] {
+  min-height: var(--site-tool-height, var(--size-control));
+  font: var(--weight-medium) var(--font-size-label) / var(--leading-label) var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-label);
+}
+
+#root nav[aria-label="Primary"] {
+  gap: var(--space-0-5);
+}
+
+#root nav[aria-label="Primary"] a {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  color: var(--text-200);
+  font: var(--weight-medium) var(--font-size-small) / var(--leading-small) var(--font-sans);
+  text-decoration: none;
+}
+
+#root nav[aria-label="Primary"] a:hover {
+  color: var(--text-100);
+  background: var(--bg-300);
+}
+
+#root nav[aria-label="Primary"] a::after {
+  content: "";
+  position: absolute;
+  inset: auto var(--space-3) 0;
+  height: var(--accent-bar);
+  background: var(--accent);
+  transform: scaleX(0);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+
+#root nav[aria-label="Primary"] a:hover::after {
+  transform: scaleX(.5);
+}
+
+#root nav[aria-label="Primary"] a[aria-current="page"]::after {
+  transform: scaleX(1);
+}
+
+/* Only an active root scroll timeline can reveal the rail and its node. */
+@supports (animation-timeline: scroll(root block)) and (container-type: inline-size) {
+  @media (prefers-reduced-motion: no-preference) {
+    #root header:has(nav[aria-label="Primary"])::before,
+    #root header:has(nav[aria-label="Primary"])::after {
+      content: "";
+      position: absolute;
+      pointer-events: none;
+      inset-inline-start: 0;
+      bottom: calc(var(--rail-width) / -2);
+      width: 100%;
+      height: var(--rail-width);
+      background: var(--accent);
+      transform-origin: left;
+      opacity: 0;
+      animation: site-progress linear both;
+      animation-timeline: scroll(root block);
+    }
+
+    #root header:has(nav[aria-label="Primary"])::after {
+      width: var(--size-node);
+      height: var(--size-node);
+      bottom: calc(var(--size-node) / -2);
+      border-radius: var(--radius-round);
+      background: var(--signal-node);
+      box-shadow: 0 0 0 var(--rail-width) var(--node-ring), var(--glow-signal);
+      animation-name: site-node;
+    }
+  }
+}
+
+@keyframes site-progress {
+  from { opacity: 1; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(1); }
+}
+
+@keyframes site-node {
+  from { opacity: 1; transform: translateX(var(--rail-width)); }
+  to { opacity: 1; transform: translateX(calc(100cqi - var(--size-node) - var(--rail-width))); }
+}
+
+.hd-shell .hd-workspace-bar {
+  top: var(--site-bar);
+}
+
+.hd-shell .hd-prose :is(h1, h2, h3, h4, h5, h6)[id] {
+  scroll-margin-block-start: var(--site-docs-bar-height, var(--space-6));
+}
+
+.hd-shell .hd-rail:not(.hd-rail--peek) {
+  top: calc(var(--site-bar) + var(--space-4));
+  max-height: calc(100svh - var(--site-bar) - var(--space-6));
+}
+
+/* Keep both edge tabs clear of article text when the docs rails collapse. */
+.hd-shell .hd-layout[data-right-docked="false"]:not([data-right-state="none"]) {
+  padding-inline-end: calc(var(--hd-rail-tab-size) + var(--space-3));
+}
+
+#root :focus-visible {
+  outline: var(--focus-width) solid var(--focus-ring);
+  outline-offset: var(--focus-offset-wide);
+  box-shadow: none;
+  transition: none;
+}
+
+#root :is([role="tab"], .hd-search-item, .hd-rail-tab):focus-visible {
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+@media (max-width: 760px) {
+  #root header:has(nav[aria-label="Primary"]) > div {
+    padding-inline: var(--space-3);
+  }
+
+  #root nav[aria-label="Primary"] {
+    order: 3;
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+
+  #root nav[aria-label="Primary"] a {
+    flex: none;
+    padding-inline: var(--space-2);
+    white-space: nowrap;
+  }
+
+  #root nav[aria-label="Primary"] a:focus-visible {
+    outline-offset: calc(-1 * var(--focus-width));
+  }
+}
+
+@media (pointer: coarse), (max-width: 600px) {
+  #root {
+    --site-tool-height: var(--size-touch);
+  }
+
+  #root :is(button:not(.hd-rail-tab), a[data-variant], input, select, textarea, nav a, footer a, header a[href="/"], .hd-action-link) {
+    min-width: var(--size-touch);
+    min-height: var(--size-touch);
+  }
+
+  #root :is(nav, footer) a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  #root .hd-shell {
+    --hd-rail-tab-size: var(--size-touch);
+  }
+}
+
+@media (max-width: 600px) {
+  /* Keep the brand and tools together above a full-width navigation row. */
+  #root header:has(nav[aria-label="Primary"]) > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--space-1) var(--space-2);
+    gap: var(--space-1) var(--space-2);
+  }
+
+  #root header:has(nav[aria-label="Primary"]) > div > div {
+    gap: var(--space-1);
+  }
+
+  #root header:has(nav[aria-label="Primary"]) a[href="/"]:not(nav a) {
+    font-size: var(--font-size-ui);
+    gap: var(--space-1-5);
+  }
+
+  #root header:has(nav[aria-label="Primary"]) [data-variant] {
+    max-width: calc(var(--size-touch) + var(--space-4));
+    padding-inline: var(--space-1);
+    letter-spacing: var(--tracking-status);
+    white-space: normal;
+    text-align: center;
+  }
+
+  #root header:has(nav[aria-label="Primary"]) kbd {
+    display: none;
+  }
+
+  #root nav[aria-label="Primary"] {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 440px) {
+  #root nav[aria-label="Primary"] a {
+    padding-inline: var(--space-0-5);
+    font-size: var(--font-size-caption);
+  }
+
+  #root nav[aria-label="Primary"] a::after {
+    inset-inline: var(--space-0-5);
+  }
+}
+
+@media (max-width: 359px) {
+  #root header:has(nav[aria-label="Primary"]) a[href="/"]:not(nav a) {
+    font-size: var(--font-size-caption);
+  }
+
+  #root nav[aria-label="Primary"] {
+    flex-wrap: wrap;
+    justify-content: space-evenly;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #root :is(button, a)[data-variant]:is(:hover, :active) {
+    transform: none;
+    translate: none;
+  }
+}
+
+@media (forced-colors: active) {
+  #root header:has(nav[aria-label="Primary"]) a[href="/"]::before,
+  #root nav[aria-label="Primary"] a[aria-current="page"]::after {
+    outline: var(--line-width) solid currentColor;
+  }
 }

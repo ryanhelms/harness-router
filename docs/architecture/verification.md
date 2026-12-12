@@ -1,13 +1,13 @@
 ---
 type: Reference
 title: Verification & Benchmarks
-description: Release verification logs, Go race & acceptance suites, latency and RSS measurements, and reproducible check commands.
+description: Release checks, Go race and acceptance tests, latency and RSS measurements, and website design and dependency checks.
 status: stable
-tags: [verification, benchmarks, performance, testing]
+tags: [verification, benchmarks, performance, testing, website]
 generated:
-  by: plugin-forge/0.4.0
-  at: "2026-12-10T22:40:00Z"
-stale_after: "2027-06-10T00:00:00Z"
+  by: process:codex
+  at: "2026-12-12T16:17:15Z"
+stale_after: "2027-06-12T16:17:15Z"
 ---
 
 # Harness Router verification
@@ -118,5 +118,28 @@ The cold-start probe requires a host where the machine singleton is available. O
 ```sh
 python3 scripts/measure-process.py bin/linux-arm64/harness-router --cold-executable
 ```
+
+## Website checks
+
+The [Harness Router site](https://harness-router.helms.ai) uses the shared Helms design system. `@ryanhelms/tokens` supplies the dark and light themes, `@ryanhelms/ui` supplies the components and fonts, and `@ryanhelms/docs` renders the documentation. The build serves Space Grotesk, Geist and Geist Mono from the site alongside their SIL Open Font Licenses. The landing page and `/docs` work without a guide extension.
+
+Run these checks from `site/` with Node.js 22 or newer. Use a `NODE_AUTH_TOKEN` with read access to the `@ryanhelms` packages on GitHub Packages.
+
+```sh
+npm ci --ignore-scripts --no-fund --no-audit
+npm run check:rules
+npm run validate:deploy
+npm run typecheck
+npm test
+npm run build
+```
+
+The design tests check stylesheet order, theme tokens, keyboard focus, reduced motion and local font files. Verify that `dist/version.json` matches the plugin version and that `dist/docs-index.json` and `dist/docs.json` have the same `digest`.
+
+### Preview shared package updates
+
+From `site/`, run `npm run sync:deps -- --dry-run` to list proposed changes without editing either manifest. The updater checks the repository root and `site/` as configured in `site/deploy.config.json`. If a package lookup fails or returns an invalid version, the updater exits before writing any manifest. Check package read access and retry the preview.
+
+The `sync-ryanhelms-deps` workflow runs on package notifications, daily and on manual dispatch. Harness Router uses pull request mode (`pr`). The workflow refreshes lockfiles, runs the affected packages’ checks and reports the result in the pull request. In `direct` mode, a push to `main` requires both successful verification and a GitHub App token. If either is missing, the workflow opens or updates a pull request for review.
 
 See also [Routing, Privacy & Gateway Architecture](routing-and-privacy.md), [Plugin Architecture (RFC)](plugin-architecture.md), [Harness Integration & Local Services](../guides/harness-integration.md), [Native Sessions & Multi-Harness Fan-Out](../guides/native-sessions-and-fanout.md), [CLI, MCP Tools & Configuration Reference](../reference/cli-and-mcp.md), and [Harness Router Overview](../getting-started/overview.md).
