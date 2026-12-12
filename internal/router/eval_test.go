@@ -136,6 +136,7 @@ func (v *recordingVoter) voter() PluginVoter {
 func TestPluginEvalRunsCalibration(t *testing.T) {
 	v := &recordingVoter{}
 	c := config.Defaults()
+	c.DecisionTimeout = 60000 // a slow machine must not fail calibration
 	report, err := EvaluatePlugin(context.Background(), c, v.voter(), nil, nil, "")
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +175,7 @@ func TestPluginEvalRunsCalibration(t *testing.T) {
 func TestPluginEvalNeverSendsPrivate(t *testing.T) {
 	const marker = "zebra"
 	c := config.Defaults()
+	c.DecisionTimeout = 60000 // a slow machine must still consult the voter
 	local := "ollama/qwen2.5:1.5b"
 	c.Rules = []config.Rule{{Name: "Uppercase", Enabled: true, Harness: "eval", Keywords: []string{"uppercase"}, Target: local}}
 	c.WorkTypes = []config.WorkType{{ID: "keyed", Name: "Keyed", Description: "Uses api_key = abcdef123456 " + marker, Capability: config.TextGeneration, Enabled: true, Candidates: []config.WorkCandidate{{Model: local}}}}

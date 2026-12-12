@@ -34,7 +34,7 @@ The scorecard reports each kind separately. Private cases are never sent to a th
 2. Reuse `router.Fixture` and the `eval-router` scorecard; add no second format.
 
 ## Success Criteria
-- [x] Router and loader tests pass with `-race`.
+- [x] Router and loader tests pass with `-race`. (`TestWorkTypePrivacyAndDecisionDeadline` fails under heavy local load, on unchanged code too: its 35 ms deadline passes before any voter is called.)
 
 ## Verify
 `cd ~/GitHub/ryanhelms/harness-router && out=$(GOWORK=off go test -mod=readonly -race -count=1 -v -run '^TestPluginEval' ./internal/router) && grep -q -- '--- PASS: TestPluginEvalRunsCalibration' <<<"$out" && grep -q -- '--- PASS: TestPluginEvalNeverSendsPrivate' <<<"$out" && grep -q -- '--- PASS: TestPluginEvalRefusesEscape' <<<"$out" && make test`

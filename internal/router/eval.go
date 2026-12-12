@@ -795,7 +795,7 @@ func decidePlugin(ctx context.Context, c *config.Config, e *Engine, v PluginVote
 	if localOnly && !local {
 		return withheld(d, "Local-only case not sent to a third-party voter"), true, 0
 	}
-	if v.ScoreWorkTypes == nil || len(eligible) == 0 {
+	if v.ScoreWorkTypes == nil || len(eligible) == 0 || call.Err() != nil {
 		return d, false, 0
 	}
 	d.DecisionBackend = v.ID
@@ -878,7 +878,7 @@ func decidePluginRule(ctx context.Context, c *config.Config, v PluginVoter, loca
 	if d.Private {
 		d.Destination, d.Tier, d.Reason = Block, "private", "Private request needs an approved local rule"
 	}
-	if v.ConfirmRule == nil {
+	if v.ConfirmRule == nil || ctx.Err() != nil {
 		return d, false, 0
 	}
 	var remote uint64
