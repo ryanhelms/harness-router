@@ -5,9 +5,11 @@
 // OS thread, refuses an inherited socket descriptor above 2, applies the
 // platform rules, sets the limits last and then replaces itself with the
 // target. On macOS it replaces itself with /usr/bin/sandbox-exec and a profile
-// the kernel composes; on Linux (amd64, arm64) it installs a seccomp filter.
-// Every other system returns ErrUnavailable. Confinement fails closed: if the
-// shim cannot apply a rule, the target never starts.
+// the kernel composes. On Linux (amd64, arm64) it applies a Landlock ruleset
+// for the spec's files, then installs a seccomp filter. A Linux spec that
+// names files needs Landlock ABI 3 or later; without it Command returns
+// ErrUnavailable. Every other system returns ErrUnavailable. Confinement fails
+// closed: if the shim cannot apply a rule, the target never starts.
 package sandbox
 
 import (
