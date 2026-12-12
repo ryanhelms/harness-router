@@ -248,7 +248,9 @@ func TestShadowRunsAfterDecision(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
+	var finished atomic.Bool
 	block := PluginVoter{ID: "slow", ScoreWorkTypes: func(ctx context.Context, _ []config.WorkType, _ string, _ bool) (config.WorkScores, error) {
+		defer finished.Store(true)
 		started <- struct{}{}
 		select {
 		case <-ctx.Done():
@@ -262,21 +264,22 @@ func TestShadowRunsAfterDecision(t *testing.T) {
 	e.UseShadow(runner)
 	c := workFixture()
 	c.DecisionTimeout = 20000
-	begin := time.Now()
-	d := e.Route(context.Background(), c, newTurn(t, "Translate this sentence"))
-	if took := time.Since(begin); took > 4*time.Second || d.Destination != Local {
-		t.Fatalf("decision %+v took %v", d, took)
+	// Route returns while the shadow voter is still blocked.
+	if d := e.Route(context.Background(), c, newTurn(t, "Translate this sentence")); d.Destination != Local || finished.Load() {
+		t.Fatalf("decision %+v, shadow finished %v", d, finished.Load())
 	}
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):
 		t.Fatal("shadow voter was not called")
 	}
+	if finished.Load() {
+		t.Fatal("shadow voter finished before Close")
+	}
 	// Close cancels the blocked call and stops the workers.
-	closed := time.Now()
 	runner.Close()
-	if took := time.Since(closed); took > 2*time.Second {
-		t.Fatalf("close took %v", took)
+	if !finished.Load() {
+		t.Fatal("Close returned before the shadow call ended")
 	}
 	close(release)
 	runner.Close() // safe twice
@@ -304,13 +307,10 @@ func TestShadowQueueDropsWhenFull(t *testing.T) {
 	e.UseShadow(runner)
 	c := workFixture()
 	c.DecisionTimeout = 10000
+	// Every voter is blocked, so a turn that returns did not wait.
 	turn := func() {
-		begin := time.Now()
 		if d := e.Route(context.Background(), c, newTurn(t, "Translate this sentence")); d.Destination != Local {
 			t.Fatal(d)
-		}
-		if took := time.Since(begin); took > 4*time.Second {
-			t.Fatalf("turn took %v", took)
 		}
 	}
 	// Both workers hold a job, then the queue fills.
@@ -385,10 +385,20 @@ func TestShadowOwnDeadline(t *testing.T) {
 func TestShadowSkipsPreviewAndPlainEngines(t *testing.T) {
 	rec := newShadowRecorder()
 	runner := newShadowRunner([]PluginVoter{rec.voter("shadow", config.WorkScores{Matches: map[string]float64{"translate": .99}})}, nil, 8, 1)
-	c := workFixture()
+	work := workFixture()
+	rule := nativeConfig()
+	rule.Rules = []config.Rule{{Name: "Rewrite", Enabled: true, Harness: "codex", Keywords: []string{"rewrite"}, Target: rule.Tiers["default"][0]}}
+	// A preview on a shadowed engine queues nothing.
+	e := New(nil)
+	e.UseShadow(runner)
+	if d := e.route(context.Background(), work, newTurn(t, "Translate this sentence"), true); d.Destination != Pending {
+		t.Fatal(d)
+	}
+	if d := e.route(context.Background(), rule, newTurn(t, "rewrite this sentence"), true); d.Destination != Pending {
+		t.Fatal(d)
+	}
 	// An engine without UseShadow, such as eval-router's, queues nothing.
-	New(matchTranslate(.99)).Route(context.Background(), c, newTurn(t, "Translate this sentence"))
-	PreviewRules(c, newTurn(t, "Translate this sentence"))
+	New(matchTranslate(.99)).Route(context.Background(), work, newTurn(t, "Translate this sentence"))
 	runner.Close()
 	if got := rec.seen(); len(got) != 0 {
 		t.Fatalf("shadow voter saw %q", got)
