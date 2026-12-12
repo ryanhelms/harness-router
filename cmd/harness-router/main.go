@@ -11,6 +11,7 @@ import (
 	"github.com/ryanhelms/harness-router/internal/config"
 	"github.com/ryanhelms/harness-router/internal/egress"
 	"github.com/ryanhelms/harness-router/internal/ingress"
+	"github.com/ryanhelms/harness-router/internal/kernel/loader"
 	"github.com/ryanhelms/harness-router/internal/mcp"
 	"github.com/ryanhelms/harness-router/internal/router"
 	"github.com/ryanhelms/harness-router/internal/service"
@@ -23,6 +24,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -235,9 +237,19 @@ func run(args []string) error {
 		} else {
 			issues = append(issues, buildinfo.Compare(cli, rt.Build, pin)...)
 		}
+		// A disabled plugin is not an issue: doctor reports it and what it
+		// took with it.
+		plugins, err := doctorPlugins(ctx, home)
+		if err != nil {
+			issues = append(issues, "plugins: "+err.Error())
+		}
 		if flagPresent(args, "--json") {
-			if e := printJSON(map[string]any{"cli": cli, "daemon": rt.Build, "wrapper_pin": pin, "issues": issues}); e != nil {
+			if e := printJSON(map[string]any{"cli": cli, "daemon": rt.Build, "wrapper_pin": pin, "plugins": plugins, "issues": issues}); e != nil {
 				return e
+			}
+		} else {
+			for _, line := range plugins.lines() {
+				fmt.Println(line)
 			}
 		}
 		if len(issues) > 0 {
@@ -358,6 +370,76 @@ func openBrowser(url string) error {
 	}
 	return cmd.Run()
 }
+
+// pluginReport is doctor's plugins section: the plugins that plugins.disabled
+// turns off and the contributions their slots took with them.
+type pluginReport struct {
+	Disabled []disabledPlugin   `json:"disabled"`
+	Lost     []lostContribution `json:"lost"`
+}
+
+// disabledPlugin is a plugin plugins.disabled names. Linked is false when
+// this build does not include it, as with images under -tags no_images.
+type disabledPlugin struct {
+	ID     string `json:"id"`
+	Linked bool   `json:"linked"`
+}
+
+// lostContribution is a contribution dropped because its slot's owner is
+// disabled.
+type lostContribution struct {
+	Plugin string `json:"plugin"`
+	Slot   string `json:"slot"`
+}
+
+// doctorPlugins loads the linked plugins with the plugins: settings, as
+// the daemon does at startup but without linking them, and reports what
+// is off. It reads plugins: without a transaction and starts nothing.
+func doctorPlugins(ctx context.Context, home string) (pluginReport, error) {
+	report := pluginReport{Disabled: []disabledPlugin{}, Lost: []lostContribution{}}
+	linked := linkedPlugins(home)
+	entries := make([]loader.Entry, len(linked))
+	for i, p := range linked {
+		entries[i] = p.Entry
+	}
+	backend, err := selectBackend(entries)
+	if err != nil {
+		return report, err
+	}
+	settings, err := readPluginSettings(ctx, backend)
+	if err != nil {
+		return report, err
+	}
+	loaded, err := loader.Load(entries, settings)
+	if err != nil {
+		return report, err
+	}
+	defer loaded.Close()
+	for _, id := range settings.Disabled {
+		report.Disabled = append(report.Disabled, disabledPlugin{ID: id, Linked: slices.Contains(loaded.Disabled, id)})
+	}
+	for _, c := range loaded.Lost {
+		report.Lost = append(report.Lost, lostContribution{Plugin: c.Plugin, Slot: c.Slot})
+	}
+	return report, nil
+}
+
+// lines is the report as doctor prints it.
+func (r pluginReport) lines() []string {
+	var out []string
+	for _, p := range r.Disabled {
+		line := "Plugin " + p.ID + " is disabled by plugins.disabled."
+		if !p.Linked {
+			line = "Plugin " + p.ID + " is disabled by plugins.disabled; this build does not include it."
+		}
+		out = append(out, line)
+	}
+	for _, c := range r.Lost {
+		out = append(out, "The "+c.Plugin+" contribution to "+c.Slot+" is off: its slot's owner is disabled.")
+	}
+	return out
+}
+
 func serve(ctx context.Context, home string, args []string) error {
 	// Plugins load before the daemon takes its lease: no backend, or one
 	// that fails, stops startup before anything can route.
